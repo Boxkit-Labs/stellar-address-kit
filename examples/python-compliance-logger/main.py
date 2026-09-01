@@ -15,6 +15,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src"))
 from reporter import print_summary
 
 
+import utils.transport
+import utils.session
 def classify(address: str, memo_type: str, memo_value: str) -> dict:
     address = address.strip()
     memo_type = memo_type.strip().upper()
