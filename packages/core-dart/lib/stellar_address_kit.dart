@@ -14,3 +14,4 @@ export 'src/routing/safe_routing_id.dart';
 export 'src/util/web_platform.dart';
 export 'src/muxed/muxed_address.dart';
 export 'src/exceptions.dart';
+export 'src/routing/uri.dart';
