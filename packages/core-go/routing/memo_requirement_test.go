@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-
-	"github.com/Boxkit-Labs/stellar-address-kit/packages/core-go/address"
 )
+
+const testBaseG = "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI"
 
 type mockDoer struct {
 	status int
@@ -64,37 +64,5 @@ func TestFetchMemoRequirement(t *testing.T) {
 	}
 	if _, err := clientWith(m).FetchMemoRequirement(context.Background(), ""); err == nil {
 		t.Fatal("expected error for empty account")
-	}
-}
-
-func hasMissingMemo(r RoutingResult) bool {
-	for _, w := range r.Warnings {
-		if w.Code == address.WarnMissingRequiredMemo {
-			return true
-		}
-	}
-	return false
-}
-
-func TestExtractRoutingAsync(t *testing.T) {
-	required := clientWith(&mockDoer{status: 200, body: `{"data":{"config.memo_required":"MQ=="}}`})
-	input := RoutingInput{Destination: testBaseG, MemoType: "none"}
-
-	if r := <-ExtractRoutingAsync(context.Background(), input, required); !hasMissingMemo(r) {
-		t.Fatal("expected MISSING_REQUIRED_MEMO")
-	}
-
-	withMemo := RoutingInput{Destination: testBaseG, MemoType: "id", MemoValue: "42"}
-	if r := <-ExtractRoutingAsync(context.Background(), withMemo, required); hasMissingMemo(r) {
-		t.Fatal("unexpected warning when memo supplied")
-	}
-
-	failing := clientWith(&mockDoer{err: io.ErrUnexpectedEOF})
-	if r := <-ExtractRoutingAsync(context.Background(), input, failing); hasMissingMemo(r) {
-		t.Fatal("fetch failure must fail open")
-	}
-
-	if r := <-ExtractRoutingAsync(context.Background(), input, nil); hasMissingMemo(r) {
-		t.Fatal("nil client must skip lookup")
 	}
 }

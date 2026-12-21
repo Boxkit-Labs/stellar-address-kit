@@ -1,7 +1,3 @@
-import { extractRouting } from "./extract";
-import { RoutingInput, RoutingResult } from "./types";
-import { Warning, WarningSeverity } from "../address/types";
-
 /**
  * SEP-0029 account data keys that flag a destination as requiring a memo.
  *
@@ -13,18 +9,9 @@ export const MEMO_REQUIRED_DATA_KEYS = [
   "config.requiring_memo",
 ] as const;
 
-export const MISSING_REQUIRED_MEMO_MESSAGE =
-  "Destination account requires a memo (SEP-0029), but no routing ID was provided.";
-
 export const DEFAULT_HORIZON_URL = "https://horizon.stellar.org";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
-
-const SEVERITY_ORDER: Record<WarningSeverity, number> = {
-  info: 0,
-  warn: 1,
-  error: 2,
-};
 
 /** Minimal subset of the WHATWG `fetch` signature used for Horizon lookups. */
 export type FetchLike = (
@@ -52,16 +39,6 @@ export type MemoRequirementOptions = {
  * (Horizon, an indexer, a cache); {@link fetchMemoRequirement} is the default.
  */
 export type MemoRequirementFetcher = (accountId: string) => Promise<boolean>;
-
-export type ExtractRoutingAsyncOptions = MemoRequirementOptions & {
-  /** Forwarded to {@link extractRouting}. */
-  allowHashRouting?: boolean;
-  /**
-   * Custom requirement lookup. When provided, Horizon options are ignored and
-   * this function is called with the destination base account instead.
-   */
-  fetchMemoRequirement?: MemoRequirementFetcher;
-};
 
 export class MemoRequirementLookupError extends Error {
   readonly status?: number;
@@ -185,63 +162,4 @@ export async function fetchMemoRequirement(
     if (timer !== undefined) clearTimeout(timer);
     options.signal?.removeEventListener("abort", onAbort);
   }
-}
-
-/**
- * Runs {@link extractRouting} and then checks the destination's SEP-0029 memo
- * requirement. When the account requires a memo but no routing ID was
- * extracted, a `MISSING_REQUIRED_MEMO` warning with severity `error` is
- * appended.
- *
- * The lookup is skipped when the synchronous result has no base account,
- * already carries a routing ID (including every M-address), or reports a
- * destination error. Lookup failures fail open: the synchronous result is
- * returned unchanged, so a Horizon outage never breaks parsing.
- *
- * Errors thrown by {@link extractRouting} itself (for example an empty or
- * non G/M destination) propagate exactly as they do from the sync API.
- */
-export async function extractRoutingAsync(
-  input: RoutingInput,
-  options: ExtractRoutingAsyncOptions = {}
-): Promise<RoutingResult> {
-  const result = extractRouting(input, {
-    allowHashRouting: options.allowHashRouting,
-  });
-
-  if (
-    result.destinationBaseAccount === null ||
-    result.routingId !== null ||
-    result.destinationError !== undefined
-  ) {
-    return result;
-  }
-
-  const lookup: MemoRequirementFetcher =
-    options.fetchMemoRequirement ??
-    ((accountId) => fetchMemoRequirement(accountId, options));
-
-  let required: boolean;
-  try {
-    required = await lookup(result.destinationBaseAccount);
-  } catch {
-    return result;
-  }
-
-  if (!required) return result;
-
-  const minSeverity = input.minSeverityLevel ?? "info";
-  const warning: Warning = {
-    code: "MISSING_REQUIRED_MEMO",
-    severity: "error",
-    message: MISSING_REQUIRED_MEMO_MESSAGE,
-  };
-
-  return {
-    ...result,
-    warnings:
-      SEVERITY_ORDER[warning.severity] >= SEVERITY_ORDER[minSeverity]
-        ? [...result.warnings, warning]
-        : result.warnings,
-  };
 }

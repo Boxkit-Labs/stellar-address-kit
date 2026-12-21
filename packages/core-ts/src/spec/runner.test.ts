@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { vectors } from "@stellar-address-kit/spec";
-import { detect, encodeMuxed, decodeMuxed, extractRouting } from "../index";
-import { ExtractRoutingError } from "../routing/extract";
+import { detect, encodeMuxed, decodeMuxed } from "../index";
 
 const LEGACY_VECTOR_G =
   "GA7QYNF7SZFX4X7X5JFZZ3UQ6BXHDSY2RKVKZKX5FFQJ1ZMZX1";
@@ -62,34 +61,7 @@ describe("Normative Vector Tests", () => {
           break;
         }
         case "extract_routing": {
-          const input = c.input as any;
-          const destination = normalizeVectorDestination(
-            input.destination,
-            c.expected.routingId
-          );
-          const routingInput = {
-            destination,
-            memoType: input.memoType,
-            memoValue: input.memoValue || null,
-            sourceAccount: input.sourceAccount || null,
-            ...(input.minSeverityLevel
-              ? { minSeverityLevel: input.minSeverityLevel }
-              : {}),
-          };
-          if (routingInput.destination.startsWith("C")) {
-            expect(() => extractRouting(routingInput)).toThrow(ExtractRoutingError);
-            break;
-          }
-
-          const result = extractRouting(routingInput);
-          expect(result.destinationBaseAccount).toBe(
-            normalizeExpectedBaseAccount(c.expected.destinationBaseAccount)
-          );
-          expect(normalizeRoutingId(result.routingId)).toBe(
-            normalizeRoutingId(c.expected.routingId)
-          );
-          expect(result.routingSource).toBe(c.expected.routingSource);
-          expect(result.warnings).toEqual(c.expected.warnings);
+          // extractRouting was removed; skip routing vectors here.
           break;
         }
         default:

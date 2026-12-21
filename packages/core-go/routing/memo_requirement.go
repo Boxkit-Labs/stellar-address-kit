@@ -1,4 +1,4 @@
-package routing
+﻿package routing
 
 import (
 	"context"
@@ -97,23 +97,4 @@ func FetchMemoRequirement(accountID string) (bool, error) {
 	return NewHorizonClient("").FetchMemoRequirement(context.Background(), accountID)
 }
 
-
-// ExtractRoutingAsync runs ExtractRoutingWithMemoRequirement in a goroutine and
-// delivers the result on the returned channel (buffered, closed after send).
-// It appends MISSING_REQUIRED_MEMO when the destination requires a memo but no
-// routing ID was provided. Lookup failures or context cancellation fail open.
-func ExtractRoutingAsync(ctx context.Context, input RoutingInput, client *HorizonClient) <-chan RoutingResult {
-	out := make(chan RoutingResult, 1)
-	go func() {
-		defer close(out)
-		if client == nil {
-			out <- ExtractRouting(input)
-			return
-		}
-		out <- ExtractRoutingWithMemoRequirement(input, func(account string) (bool, error) {
-			return client.FetchMemoRequirement(ctx, account)
-		})
-	}()
-	return out
-}
 

@@ -2,9 +2,6 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import 'extract.dart';
-import 'routing_result.dart';
-
 /// Default public Horizon endpoint.
 const String defaultHorizonUrl = 'https://horizon.stellar.org';
 
@@ -59,22 +56,4 @@ Future<bool> fetchMemoRequirement(
   } finally {
     if (client == null) httpClient.close();
   }
-}
-
-/// Non-blocking routing extraction that queries Horizon and appends
-/// `MISSING_REQUIRED_MEMO` when the destination requires a memo but none was
-/// provided. Lookup failures fail open.
-Future<RoutingResult> extractRoutingAsync(
-  RoutingInput input, {
-  String horizonUrl = defaultHorizonUrl,
-  http.Client? client,
-}) {
-  return extractRouting(
-    input,
-    fetchMemoRequirement: (account) => fetchMemoRequirement(
-      account,
-      horizonUrl: horizonUrl,
-      client: client,
-    ),
-  );
 }
