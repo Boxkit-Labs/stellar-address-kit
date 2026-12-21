@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.0.1-blue?style=for-the-badge" alt="Version 1.0.1" />
+  <img src="https://img.shields.io/badge/Version-1.0.0-blue?style=for-the-badge" alt="Version 1.0.0" />
   <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="License MIT" />
   <img src="https://img.shields.io/badge/Documentation-Live-blue?style=for-the-badge&logo=gitbook&logoColor=white" alt="Docs" />
 </p>
@@ -50,20 +50,16 @@ import { extractRouting } from "stellar-address-kit";
 
 // Handles M-addresses, G-addresses with memos, and C-addresses
 const result = extractRouting({
-  address:
+  destination:
     "MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLT7AV7Y6S33Z6S3CHBAAAAAAAAAAAAABQD",
+  memoType: "none",
+  memoValue: null,
+  sourceAccount: null,
 });
 
-console.log(result.address); // "GA7Q..."
+console.log(result.destinationBaseAccount); // "GA7Q..."
 console.log(result.routingId); // "123"
 ```
-
-## Core Features
-
-- **Spec-First Design**: Guaranteed identical behavior across all three languages via a shared test vector suite.
-- **Precision Safety**: Built-in protection against 64-bit integer precision loss in JavaScript and Flutter Web.
-- **Warning System**: Discriminated unions (TS) or structured objects (Go/Dart) to catch edge cases like numeric `MEMO_TEXT`.
-- **Zero Dependencies**: Core logic is lightweight and has zero external dependencies beyond standard library features.
 
 ## Fuzzing (Rust, coverage-guided)
 

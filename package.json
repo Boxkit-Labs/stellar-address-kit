@@ -1,26 +1,17 @@
 {
-  "name": "@stellar-address-kit/core-ts",
-  "version": "0.1.0",
-  "description": "Stellar Address Kit – TypeScript routing extraction (M-address / SEP-0023)",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "name": "stellar-address-kit-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Stellar Address Kit – Multi-language deposit routing and address interop monorepo",
   "scripts": {
-    "build": "tsc",
-    "test": "jest --runInBand --forceExit"
-  },
-  "dependencies": {
-    "@stellar/stellar-sdk": "^13.0.0"
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "lint": "pnpm -r lint",
+    "spec:validate": "node spec/validate.js",
+    "spec:sync-check": "node scripts/check-vectors-sync.js",
+    "release": "node scripts/release.js"
   },
   "devDependencies": {
-    "@types/jest": "^29.5.12",
-    "@types/node": "^20.0.0",
-    "jest": "^29.7.0",
-    "ts-jest": "^29.2.2",
-    "typescript": "^5.4.5"
-  },
-  "jest": {
-    "preset": "ts-jest",
-    "testEnvironment": "node",
-    "testMatch": ["**/tests/**/*.test.ts"]
+    "ajv": "^8.17.1"
   }
 }
