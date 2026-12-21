@@ -116,9 +116,69 @@ void main() {
       final encoded = MuxedAddress.encode(baseG: validG, id: id);
       expect(MuxedAddress.decode(encoded).id.toString(), maxUint64);
     });
+
+    test('returns the canary as an exact decimal string from a MEMO_ID',
+        () async {
+      final result = await extractRouting(
+          routingInput(validG, memoType: 'id', memoValue: canary));
+      expect(result.idString, canary);
+      expect(result.source, RoutingSource.memo);
+      expect(result.warnings, isEmpty);
+    });
+
+    test('returns the canary as an exact decimal string from a muxed address',
+        () async {
+      final muxed =
+          MuxedAddress.encode(baseG: validG, id: BigInt.parse(canary));
+      final result = await extractRouting(routingInput(muxed));
+      expect(result.idString, canary);
+      expect(result.source, RoutingSource.muxed);
+    });
   });
 
   group('canonicalization invariants', () {
+    test('hold for every routing vector', () async {
+      var checked = 0;
+      for (final c in cases.where((c) => c['module'] == 'extract_routing')) {
+        final expected = c['expected'] as Map<String, dynamic>;
+        final base = expected['destinationBaseAccount'];
+        if (base != null) {
+          expect(base.toString(), base.toString().toUpperCase(),
+              reason: c['description'].toString());
+        }
+        final routingId = expected['routingId'];
+        if (routingId != null) {
+          expect(routingId, isA<String>(), reason: c['description'].toString());
+          expect(canonicalRoutingId.hasMatch(routingId.toString()), isTrue,
+              reason: c['description'].toString());
+        }
+        checked++;
+      }
+      expect(checked, greaterThan(0));
+    });
+
+    test('strips leading zeros and warns', () async {
+      final result = await extractRouting(
+          routingInput(validG, memoType: 'id', memoValue: '0007'));
+      expect(result.idString, '7');
+      expect(result.warnings.map((w) => w.code),
+          contains('NON_CANONICAL_ROUTING_ID'));
+    });
+
+    test("keeps a lone zero as '0' without a leading-zero warning", () async {
+      final result = await extractRouting(
+          routingInput(validG, memoType: 'id', memoValue: '0'));
+      expect(result.idString, '0');
+      expect(result.warnings.map((w) => w.code),
+          isNot(contains('NON_CANONICAL_ROUTING_ID')));
+    });
+
+    test('returns an uppercase base account for a lowercase destination',
+        () async {
+      final result = await extractRouting(routingInput(validG.toLowerCase()));
+      expect(result.destinationBaseAccount, validG);
+    });
+
     test('the low-level encoder rejects a G address with a trailing character',
         () {
       expect(() => MuxedEncoder.encodeMuxed('$validG!', BigInt.one),
