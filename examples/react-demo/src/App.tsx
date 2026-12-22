@@ -1,5 +1,4 @@
 import { AddressInput } from '../../../src/AddressInput'
-import './App.css'
 
 function App() {
   return (

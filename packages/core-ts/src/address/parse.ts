@@ -1,6 +1,6 @@
 import { decodeMuxed } from "../muxed/decode";
 import { detect } from "./detect";
-import { ParseResult } from "./types";
+import type { ParseResult } from "./types";
 import { AddressParseError } from "../address/errors";
 
 /** Base32 alphabet used by StrKey (RFC 4648 without padding). */

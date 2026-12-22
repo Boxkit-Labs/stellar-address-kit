@@ -1,4 +1,4 @@
-import { ErrorCode } from "./errors";
+import type { ErrorCode } from "./errors";
 export type AddressKind = "G" | "M" | "C";
 
 export type Address =
@@ -28,4 +28,4 @@ export type ParseResult =
       };
     };
 
-export { ErrorCode } from "./errors";
+export type { ErrorCode } from "./errors";
