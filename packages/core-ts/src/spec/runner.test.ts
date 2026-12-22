@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { vectors } from "@stellar-address-kit/spec";
-import { detect, encodeMuxed, decodeMuxed } from "../index";
+import { detect, encodeMuxed, decodeMuxed, extractRouting } from "../index";
 
 const LEGACY_VECTOR_G =
   "GA7QYNF7SZFX4X7X5JFZZ3UQ6BXHDSY2RKVKZKX5FFQJ1ZMZX1";
@@ -61,7 +61,15 @@ describe("Normative Vector Tests", () => {
           break;
         }
         case "extract_routing": {
-          // extractRouting was removed; skip routing vectors here.
+          const destination = normalizeVectorDestination(
+            c.input.destination,
+            c.expected.routingId ?? "0"
+          );
+          const result = extractRouting({ ...c.input, destination });
+          expect(result).toEqual({
+            ...c.expected,
+            destinationBaseAccount: normalizeExpectedBaseAccount(c.expected.destinationBaseAccount),
+          });
           break;
         }
         default:
