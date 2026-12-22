@@ -7,3 +7,4 @@ export * from "./muxed/encode";
 export * from "./muxed/decode";
 export * from "./routing/memo";
 export * from "./routing/memoRequirement";
+export * from "./routing/federation";
