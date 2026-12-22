@@ -104,6 +104,7 @@ void main() {
             expect(result.routingSource, expected['routingSource']);
             expect(result.warnings.map((w) => w.toJson()).toList(),
                 expected['warnings']);
+            expect(result.destinationError?.toJson(), expected['destinationError']);
             break;
 
           default:
