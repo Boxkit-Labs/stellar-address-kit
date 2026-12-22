@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
+
+	"github.com/Boxkit-Labs/stellar-address-kit/packages/core-go/routing"
 	"strings"
 	"testing"
 
@@ -131,7 +134,24 @@ func TestSpecVectors(t *testing.T) {
 				}
 
 			case "extract_routing":
-				// extractRouting was removed; skip routing vectors here.
+				inputBytes, _ := json.Marshal(tc.Input)
+				var input routing.RoutingInput
+				if err := json.Unmarshal(inputBytes, &input); err != nil {
+					t.Fatalf("invalid routing input: %v", err)
+				}
+				input.Destination, _ = normalizeVectorDestination(input.Destination, tc.Expected["routingId"])
+				got := routing.ExtractRouting(input)
+				gotBytes, _ := json.Marshal(got)
+				var gotMap map[string]interface{}
+				_ = json.Unmarshal(gotBytes, &gotMap)
+				want := map[string]interface{}{}
+				for k, value := range tc.Expected { want[k] = value }
+				if base, ok := want["destinationBaseAccount"].(string); ok {
+					want["destinationBaseAccount"] = normalizeExpectedBaseAccount(base)
+				}
+				if !reflect.DeepEqual(gotMap, want) {
+					t.Errorf("routing result mismatch\n got: %#v\nwant: %#v", gotMap, want)
+				}
 
 			case "detect":
 				addr := tc.Input["address"].(string)
