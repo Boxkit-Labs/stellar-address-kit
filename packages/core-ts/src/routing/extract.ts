@@ -25,6 +25,7 @@ export interface RoutingResult {
   routingId: string | null;
   routingSource: RoutingSource;
   warnings: RoutingWarning[];
+  destinationError?: RoutingWarning;
 }
 
 const hiddenChars = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f-\u1160\u17b4-\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufe00-\ufe0f\ufff0-\ufff8]/g;
@@ -58,10 +59,12 @@ export function extractRouting(input: RoutingInput): RoutingResult {
   let base: string | null = null;
   let id: string | null = null;
   let source: RoutingSource = "none";
+  let destinationError: RoutingWarning | undefined;
 
   if (kind === "C") {
-    add(warnings, { code: "INVALID_DESTINATION", severity: "error",
-      message: "C address is not a valid destination", context: { destinationKind: "C" } });
+    destinationError = { code: "INVALID_DESTINATION", severity: "error",
+      message: "C address is not a valid destination", context: { destinationKind: "C" } };
+    add(warnings, destinationError);
   } else if (kind === "G") {
     base = canonical;
   } else if (kind === "M") {
@@ -75,7 +78,8 @@ export function extractRouting(input: RoutingInput): RoutingResult {
         message: "Memo was ignored because the M-address already contains a routing ID."
       });
     } catch {
-      add(warnings, { code: "INVALID_STRKEY", severity: "error", message: "Destination is not a valid Stellar address." });
+      destinationError = { code: "INVALID_STRKEY", severity: "error", message: "Destination is not a valid Stellar address." };
+    add(warnings, destinationError);
     }
   } else {
     add(warnings, { code: "INVALID_STRKEY", severity: "error", message: "Destination is not a valid Stellar address." });
@@ -102,9 +106,14 @@ export function extractRouting(input: RoutingInput): RoutingResult {
           message: "MEMO_TEXT is not a numeric routing ID and was not used for routing." });
       }
     } else if (memoType === "hash" || memoType === "return") {
-      if (input.allowHashRouting && /^[0-9a-fA-F]{64}$/.test(memoValue)) {
-        id = BigInt("0x" + memoValue).toString(10);
-        source = "memo";
+      if (input.allowHashRouting) {
+        if (/^[0-9a-fA-F]{64}$/.test(memoValue)) {
+          id = memoValue.toLowerCase();
+          source = "memo";
+        } else {
+          add(warnings, { code: "MEMO_TEXT_UNROUTABLE", severity: "warn",
+            message: `Memo type ${memoType} must be a 32-byte hexadecimal value.` });
+        }
       } else {
         add(warnings, { code: "UNSUPPORTED_MEMO_TYPE", severity: "warn",
           message: `Memo type ${memoType} is not supported for routing.`, context: { memoType } });
@@ -124,6 +133,7 @@ export function extractRouting(input: RoutingInput): RoutingResult {
     destinationBaseAccount: base,
     routingId: id,
     routingSource: source,
-    warnings: filterWarnings(warnings, input.minSeverityLevel ?? "info")
+    warnings: filterWarnings(warnings, input.minSeverityLevel ?? "info"),
+    ...(destinationError ? { destinationError } : {})
   };
 }
