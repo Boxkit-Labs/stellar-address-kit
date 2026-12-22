@@ -121,11 +121,12 @@ RoutingResult extractRoutingSync(RoutingInput input) {
         ));
       }
     } catch (_) {
-      warnings.add(const RoutingWarning(
+      destinationError = const RoutingWarning(
         code: 'INVALID_STRKEY',
         severity: WarningSeverity.error,
         message: 'Destination is not a valid Stellar address.',
-      ));
+      );
+      warnings.add(destinationError);
     }
   } else {
     destinationError = const RoutingWarning(
