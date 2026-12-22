@@ -3,8 +3,7 @@ package routing
 import (
   "math/big"
   "strings"
-  "unicode"
-
+ 
   "github.com/Boxkit-Labs/stellar-address-kit/packages/core-go/address"
   "github.com/Boxkit-Labs/stellar-address-kit/packages/core-go/muxed"
 )
@@ -44,6 +43,7 @@ type RoutingResult struct {
   RoutingID *string `json:"routingId"`
   RoutingSource RoutingSource `json:"routingSource"`
   Warnings []RoutingWarning `json:"warnings"`
+  DestinationError *RoutingWarning `json:"destinationError,omitempty"`
 }
 
 func hiddenRune(r rune) bool {
@@ -79,14 +79,19 @@ func ExtractRouting(input RoutingInput) RoutingResult {
   if canonical != cleaned { warnings = append(warnings, RoutingWarning{Code:"NON_CANONICAL_ADDRESS", Severity:SeverityWarn, Message:"Address normalized to uppercase", Normalization:&Normalization{Original:cleaned, Normalized:canonical}}) }
 
   var base, id *string
+  var destinationError *RoutingWarning
   source := RoutingSourceNone
   kind, err := address.Detect(canonical)
   if err != nil {
-    warnings = append(warnings, RoutingWarning{Code:"INVALID_STRKEY", Severity:SeverityError, Message:"Destination is not a valid Stellar address."})
+    warning := RoutingWarning{Code:"INVALID_STRKEY", Severity:SeverityError, Message:"Destination is not a valid Stellar address."}
+    destinationError = &warning
+    warnings = append(warnings, warning)
   } else {
     switch kind {
     case address.KindC:
-      warnings = append(warnings, RoutingWarning{Code:"INVALID_DESTINATION", Severity:SeverityError, Message:"C address is not a valid destination", Context:map[string]string{"destinationKind":"C"}})
+      warning := RoutingWarning{Code:"INVALID_DESTINATION", Severity:SeverityError, Message:"C address is not a valid destination", Context:map[string]string{"destinationKind":"C"}}
+      destinationError = &warning
+      warnings = append(warnings, warning)
     case address.KindG:
       base = stringPtr(canonical)
     case address.KindM:
@@ -122,14 +127,17 @@ func ExtractRouting(input RoutingInput) RoutingResult {
         warnings = append(warnings, RoutingWarning{Code:"MEMO_TEXT_UNROUTABLE", Severity:SeverityInfo, Message:"MEMO_TEXT is not a numeric routing ID and was not used for routing."})
       }
     case "hash", "return":
-      if input.AllowHashRouting && len(input.MemoValue) == 64 {
-        if _, ok := new(big.Int).SetString(input.MemoValue, 16); ok {
-          n, _ := new(big.Int).SetString(input.MemoValue, 16)
-          id = stringPtr(n.String()); source = RoutingSourceMemo
-          break
+      if input.AllowHashRouting {
+        if len(input.MemoValue) == 64 {
+          if _, ok := new(big.Int).SetString(input.MemoValue, 16); ok {
+            id = stringPtr(strings.ToLower(input.MemoValue)); source = RoutingSourceMemo
+            break
+          }
         }
+        warnings = append(warnings, RoutingWarning{Code:"MEMO_TEXT_UNROUTABLE", Severity:SeverityWarn, Message:"Memo type "+memoType+" must be a 32-byte hexadecimal value."})
+      } else {
+        warnings = append(warnings, RoutingWarning{Code:"UNSUPPORTED_MEMO_TYPE", Severity:SeverityWarn, Message:"Memo type "+memoType+" is not supported for routing.", Context:map[string]string{"memoType":memoType}})
       }
-      warnings = append(warnings, RoutingWarning{Code:"UNSUPPORTED_MEMO_TYPE", Severity:SeverityWarn, Message:"Memo type "+memoType+" is not supported for routing.", Context:map[string]string{"memoType":memoType}})
     default:
       warnings = append(warnings, RoutingWarning{Code:"UNSUPPORTED_MEMO_TYPE", Severity:SeverityWarn, Message:"Unrecognized memo type: "+memoType, Context:map[string]string{"memoType":"unknown"}})
     }
@@ -139,8 +147,6 @@ func ExtractRouting(input RoutingInput) RoutingResult {
   if level == "" { level = SeverityInfo }
   filtered := warnings[:0]
   for _, w := range warnings { if severityRank(w.Severity) >= severityRank(level) { filtered = append(filtered, w) } }
-  return RoutingResult{DestinationBaseAccount:base, RoutingID:id, RoutingSource:source, Warnings:filtered}
+  return RoutingResult{DestinationBaseAccount:base, RoutingID:id, RoutingSource:source, Warnings:filtered, DestinationError:destinationError}
 }
 
-// Keep unicode imported in this package for consistent Unicode whitespace handling.
-var _ = unicode.IsSpace
