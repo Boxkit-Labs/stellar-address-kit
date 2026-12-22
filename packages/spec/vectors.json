@@ -697,6 +697,53 @@
         "negative",
         "edge"
       ]
+    },
+    {
+      "module": "extract_routing",
+      "description": "opt-in MEMO_HASH routing preserves canonical 32-byte hex identifier",
+      "input": {
+        "destination": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
+        "memoType": "hash",
+        "memoValue": "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
+        "allowHashRouting": true
+      },
+      "expected": {
+        "destinationBaseAccount": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
+        "routingId": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+        "routingSource": "memo",
+        "warnings": []
+      },
+      "tags": [
+        "positive",
+        "edge",
+        "interop"
+      ]
+    },
+    {
+      "module": "extract_routing",
+      "description": "malformed opt-in MEMO_HASH is reported without throwing",
+      "input": {
+        "destination": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
+        "memoType": "hash",
+        "memoValue": "not-hex",
+        "allowHashRouting": true
+      },
+      "expected": {
+        "destinationBaseAccount": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
+        "routingId": null,
+        "routingSource": "none",
+        "warnings": [
+          {
+            "code": "MEMO_TEXT_UNROUTABLE",
+            "severity": "warn",
+            "message": "Memo type hash must be a 32-byte hexadecimal value."
+          }
+        ]
+      },
+      "tags": [
+        "negative",
+        "edge"
+      ]
     }
   ]
 }
