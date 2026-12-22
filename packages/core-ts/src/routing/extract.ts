@@ -29,7 +29,6 @@ export interface RoutingResult {
 }
 
 const hiddenChars = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f-\u1160\u17b4-\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufe00-\ufe0f\ufff0-\ufff8]/g;
-const uint64Max = "18446744073709551615";
 
 function add(warnings: RoutingWarning[], warning: RoutingWarning): void {
   warnings.push(warning);
@@ -82,7 +81,8 @@ export function extractRouting(input: RoutingInput): RoutingResult {
     add(warnings, destinationError);
     }
   } else {
-    add(warnings, { code: "INVALID_STRKEY", severity: "error", message: "Destination is not a valid Stellar address." });
+    destinationError = { code: "INVALID_STRKEY", severity: "error", message: "Destination is not a valid Stellar address." };
+    add(warnings, destinationError);
   }
 
   if (base !== null && source !== "muxed") {
@@ -124,11 +124,6 @@ export function extractRouting(input: RoutingInput): RoutingResult {
     }
   }
 
-  // Keep the uint64 invariant explicit; the decimal string is never coerced to Number.
-  if (id !== null && source !== "memo" && id.length > uint64Max.length) {
-    id = null;
-    source = "none";
-  }
   return {
     destinationBaseAccount: base,
     routingId: id,
