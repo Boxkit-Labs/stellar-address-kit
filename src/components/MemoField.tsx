@@ -1,6 +1,5 @@
 import React from 'react';
-import { validateMemo } from '../../packages/core-ts/src/routing/memo';
-import { KnownMemoType } from '../../packages/core-ts/src/routing/types';
+import { validateMemo, type KnownMemoType } from '../../packages/core-ts/src/routing/memo';
 
 interface MemoFieldProps {
   isVisible: boolean;
