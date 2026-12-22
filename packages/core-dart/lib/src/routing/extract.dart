@@ -204,7 +204,9 @@ RoutingResult extractRoutingSync(RoutingInput input) {
   }
 
   final filtered = warnings.where((w) => w.severity.index >= input.minSeverityLevel.index).toList();
-  final exactId = routingId == null ? null : BigInt.parse(routingId);
+  final exactId = routingId == null || !_digits.hasMatch(routingId)
+      ? null
+      : BigInt.parse(routingId);
   return RoutingResult(
     destinationBaseAccount: base,
     routingId: routingId,
