@@ -12,7 +12,10 @@
       "expected": {
         "mAddress": "MAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQACAAAAAAAAAAAAD672"
       },
-      "tags": ["positive", "edge"]
+      "tags": [
+        "positive",
+        "edge"
+      ]
     },
     {
       "module": "muxed_encode",
@@ -24,7 +27,10 @@
       "expected": {
         "mAddress": "MAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQACAAAAAAAAAAAAHOO2"
       },
-      "tags": ["positive", "edge"]
+      "tags": [
+        "positive",
+        "edge"
+      ]
     },
     {
       "module": "muxed_encode",
@@ -36,7 +42,11 @@
       "expected": {
         "mAddress": "MAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQACABAAAAAAAAAAAFZG"
       },
-      "tags": ["positive", "edge", "interop"]
+      "tags": [
+        "positive",
+        "edge",
+        "interop"
+      ]
     },
     {
       "module": "muxed_encode",
@@ -48,7 +58,11 @@
       "expected": {
         "mAddress": "MAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQACABAAAAAAAAAAEVIG"
       },
-      "tags": ["positive", "edge", "interop"]
+      "tags": [
+        "positive",
+        "edge",
+        "interop"
+      ]
     },
     {
       "module": "muxed_encode",
@@ -60,7 +74,11 @@
       "expected": {
         "mAddress": "MAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQAD7777777777774OFW"
       },
-      "tags": ["positive", "edge", "interop"]
+      "tags": [
+        "positive",
+        "edge",
+        "interop"
+      ]
     },
     {
       "module": "muxed_decode",
@@ -73,7 +91,10 @@
         "baseG": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
         "id": "0"
       },
-      "tags": ["positive", "edge"]
+      "tags": [
+        "positive",
+        "edge"
+      ]
     },
     {
       "module": "muxed_decode",
@@ -86,7 +107,10 @@
         "baseG": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
         "id": "1"
       },
-      "tags": ["positive", "edge"]
+      "tags": [
+        "positive",
+        "edge"
+      ]
     },
     {
       "module": "muxed_decode",
@@ -99,7 +123,11 @@
         "baseG": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
         "id": "9007199254740992"
       },
-      "tags": ["positive", "edge", "interop"]
+      "tags": [
+        "positive",
+        "edge",
+        "interop"
+      ]
     },
     {
       "module": "muxed_decode",
@@ -112,7 +140,11 @@
         "baseG": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
         "id": "9007199254740993"
       },
-      "tags": ["positive", "edge", "interop"]
+      "tags": [
+        "positive",
+        "edge",
+        "interop"
+      ]
     },
     {
       "module": "muxed_decode",
@@ -125,7 +157,11 @@
         "baseG": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
         "id": "18446744073709551615"
       },
-      "tags": ["positive", "edge", "interop"]
+      "tags": [
+        "positive",
+        "edge",
+        "interop"
+      ]
     },
     {
       "module": "muxed_decode",
@@ -136,7 +172,10 @@
       "expected": {
         "expected_error": "invalid encoded string"
       },
-      "tags": ["negative", "edge"]
+      "tags": [
+        "negative",
+        "edge"
+      ]
     },
     {
       "module": "detect",
@@ -159,7 +198,10 @@
           }
         ]
       },
-      "tags": ["negative", "edge"]
+      "tags": [
+        "negative",
+        "edge"
+      ]
     },
     {
       "module": "extract_routing",
@@ -174,7 +216,10 @@
         "routingSource": "muxed",
         "warnings": []
       },
-      "tags": ["positive", "interop"]
+      "tags": [
+        "positive",
+        "interop"
+      ]
     },
     {
       "module": "extract_routing",
@@ -196,9 +241,19 @@
               "destinationKind": "C"
             }
           }
-        ]
+        ],
+        "destinationError": {
+          "code": "INVALID_DESTINATION",
+          "severity": "error",
+          "message": "C address is not a valid destination",
+          "context": {
+            "destinationKind": "C"
+          }
+        }
       },
-      "tags": ["negative"]
+      "tags": [
+        "negative"
+      ]
     },
     {
       "module": "extract_routing",
@@ -214,7 +269,9 @@
         "routingSource": "memo",
         "warnings": []
       },
-      "tags": ["positive"]
+      "tags": [
+        "positive"
+      ]
     },
     {
       "module": "extract_routing",
@@ -230,7 +287,10 @@
         "routingSource": "memo",
         "warnings": []
       },
-      "tags": ["positive", "edge"]
+      "tags": [
+        "positive",
+        "edge"
+      ]
     },
     {
       "module": "extract_routing",
@@ -246,7 +306,9 @@
         "routingSource": "memo",
         "warnings": []
       },
-      "tags": ["positive"]
+      "tags": [
+        "positive"
+      ]
     },
     {
       "module": "extract_routing",
@@ -272,7 +334,10 @@
           }
         ]
       },
-      "tags": ["negative", "edge"]
+      "tags": [
+        "negative",
+        "edge"
+      ]
     },
     {
       "module": "detect",
@@ -291,7 +356,10 @@
           }
         ]
       },
-      "tags": ["negative", "edge"]
+      "tags": [
+        "negative",
+        "edge"
+      ]
     },
     {
       "module": "detect",
@@ -310,7 +378,10 @@
           }
         ]
       },
-      "tags": ["negative", "edge"]
+      "tags": [
+        "negative",
+        "edge"
+      ]
     },
     {
       "module": "detect",
@@ -329,7 +400,10 @@
           }
         ]
       },
-      "tags": ["negative", "edge"]
+      "tags": [
+        "negative",
+        "edge"
+      ]
     },
     {
       "module": "extract_routing",
@@ -361,7 +435,7 @@
       "module": "extract_routing",
       "description": "G-address with malicious zero-width, bidi, variation-selector, and BOM characters is sanitized",
       "input": {
-        "destination": "GAYCUYT5\u200b53C5LHVE2XPW\u202e5GMEJT4BXGM7\ufe0fAHMJWLAPZP53KJO7EIQADRSI\ufeff",
+        "destination": "GAYCUYT5​53C5LHVE2XPW‮5GMEJT4BXGM7️AHMJWLAPZP53KJO7EIQADRSI﻿",
         "memoType": "none"
       },
       "expected": {
@@ -387,7 +461,7 @@
       "module": "extract_routing",
       "description": "M-address with isolate, NUL, and zero-width Unicode characters is sanitized before decoding",
       "input": {
-        "destination": "\u2066MAYCUYT553C5LHVE\u00002XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7\u200dEIQACABAAAAAAAAAAEVIG\u2069",
+        "destination": "⁦MAYCUYT553C5LHVE\u00002XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7‍EIQACABAAAAAAAAAAEVIG⁩",
         "memoType": "none"
       },
       "expected": {
@@ -616,6 +690,53 @@
             "context": {
               "memoType": "unknown"
             }
+          }
+        ]
+      },
+      "tags": [
+        "negative",
+        "edge"
+      ]
+    },
+    {
+      "module": "extract_routing",
+      "description": "opt-in MEMO_HASH routing preserves canonical 32-byte hex identifier",
+      "input": {
+        "destination": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
+        "memoType": "hash",
+        "memoValue": "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
+        "allowHashRouting": true
+      },
+      "expected": {
+        "destinationBaseAccount": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
+        "routingId": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+        "routingSource": "memo",
+        "warnings": []
+      },
+      "tags": [
+        "positive",
+        "edge",
+        "interop"
+      ]
+    },
+    {
+      "module": "extract_routing",
+      "description": "malformed opt-in MEMO_HASH is reported without throwing",
+      "input": {
+        "destination": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
+        "memoType": "hash",
+        "memoValue": "not-hex",
+        "allowHashRouting": true
+      },
+      "expected": {
+        "destinationBaseAccount": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
+        "routingId": null,
+        "routingSource": "none",
+        "warnings": [
+          {
+            "code": "MEMO_TEXT_UNROUTABLE",
+            "severity": "warn",
+            "message": "Memo type hash must be a 32-byte hexadecimal value."
           }
         ]
       },

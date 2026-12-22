@@ -1,101 +1,66 @@
 ---
 title: "extractRouting"
-description: "The primary API for deposit routing."
+description: "The non-throwing, cross-language deposit routing API."
 ---
 
-`extractRouting` is the core function of the library. It reconciles an address and memo into a canonical routing result.
+`extractRouting` reconciles a Stellar destination and its memo into the canonical base account, routing identifier, and routing source. The TypeScript, Go, and Dart implementations follow the shared vectors in `spec/vectors.json`.
 
-## Function Signatures
-<CodeGroup>
+## Function signatures
 
-```typescript TypeScript
+```typescript
 function extractRouting(input: RoutingInput): RoutingResult
 ```
 
-```go Go
+```go
 func ExtractRouting(input RoutingInput) RoutingResult
 ```
 
-```dart Dart
+```dart
 RoutingResult extractRouting(RoutingInput input)
 ```
-
-</CodeGroup>
 
 ## Input: `RoutingInput`
 
 | Field | Type | Description |
 |---|---|---|
-| `address` | `string` | The destination address (G, M, or C). |
-| `memoType` | `string` | (Optional) `ID`, `TEXT`, `HASH`, or `RETURN`. |
-| `memoValue` | `string` | (Optional) The raw memo value. |
-| `allowHashRouting` | `boolean` | (Optional) When enabled, accepts 32-byte hex memos for `MEMO_HASH` and `MEMO_RETURN`. Defaults to `false`. |
-| `minSeverityLevel` | `'info' \| 'warn' \| 'error'` | (Optional) Drops warnings below this severity. Defaults to `info` (keep all). See [Warning System](/concepts/warning-system). |
+| `destination` | `string` | G-, M-, or C-address. |
+| `memoType` | `string` | `none`, `id`, `text`, `hash`, or `return`. Defaults to `none`. |
+| `memoValue` | `string` | Raw memo value, when present. |
+| `allowHashRouting` | `boolean` | When enabled, accepts valid 32-byte hexadecimal `hash` and `return` memos. Defaults to `false`. |
+| `minSeverityLevel` | `'info' \| 'warn' \| 'error'` | Drops warnings below this severity. Defaults to `info`. |
 
 ## Output: `RoutingResult`
 
 | Field | Type | Description |
 |---|---|---|
-| `address` | `string` | The canonical base G-address. |
-| `routingId` | `string` | The extracted 64-bit ID (or empty string). For hash routing, the normalized lowercase 64-character hex string. |
-| `routingSource` | `string` | The source of the routing ID (e.g. `memo`). |
-| `warnings` | `Warning[]` | List of warnings encountered. |
-| `destinationError` | `string` | Error code if the destination is invalid. |
+| `destinationBaseAccount` | `string \| null` | Canonical G-address, or `null` when the destination is invalid or is a C-address. |
+| `routingId` | `string \| null` | Canonical decimal string for uint64 IDs. Hash routing preserves the normalized lowercase 64-character hex value. |
+| `routingSource` | `'muxed' \| 'memo' \| 'none'` | The source of the resolved routing identifier. |
+| `warnings` | `Warning[]` | Non-fatal and destination validation warnings, in emission order and filtered by severity. |
+| `destinationError` | `Warning \| undefined` | Structured error for an invalid destination; this API does not throw for invalid address input. |
 
-## Hash Routing
+## Routing rules
 
-By default, `MEMO_HASH` and `MEMO_RETURN` memos are flagged as `UNSUPPORTED_MEMO_TYPE` (with `context.memoType`). With `allowHashRouting` on, a malformed hash is flagged as `MEMO_TEXT_UNROUTABLE`. Many cross-chain bridges and institutional custodians use 32-byte hex hashes as deposit identifiers. Set `allowHashRouting` to `true` to enable these memos.
+- An M-address is decoded to its base G-address and its embedded uint64 ID. That ID takes precedence over any separately supplied memo.
+- A G-address is used as the base account. Numeric `MEMO_ID` and numeric `MEMO_TEXT` values become canonical decimal routing IDs.
+- Leading zeros in a numeric memo are stripped and reported with `NON_CANONICAL_ROUTING_ID`.
+- C-addresses are structurally valid StrKeys but are not valid classic-payment destinations; they return `destinationBaseAccount: null` and an `INVALID_DESTINATION` error.
+- Invalid addresses return a structured `destinationError` and warning instead of throwing.
+- Hidden control, zero-width, bidi, variation-selector, and surrounding whitespace characters are removed before validation and reported with `SANITIZED_HIDDEN_CHARS`.
 
-When enabled, the memo must be a valid 32-byte hex string (64 hexadecimal characters). If valid, `routingSource` is set to `memo` and `routingId` is the normalized lowercase hex string.
+## Hash routing
+
+By default, `hash` and `return` memos produce `UNSUPPORTED_MEMO_TYPE`. Set `allowHashRouting: true` to accept a 32-byte hex value (exactly 64 hexadecimal characters). A valid value is normalized to lowercase and returned as `routingId` with `routingSource: "memo"`. Malformed values produce `MEMO_TEXT_UNROUTABLE`.
 
 ```typescript
 const result = extractRouting({
-  address: "GADDRESS...",
-  memoType: "HASH",
-  memoValue: "ABCDEF0123456789ABDEF0123456789ABDEF0123456789ABDEF0123456789",
+  destination: "GADDRESS...",
+  memoType: "hash",
+  memoValue: "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
   allowHashRouting: true,
 });
-
-// result.routingSource === "memo"
-// result.routingId === "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
 ```
 
-## SEP-0029 Memo Requirement (TypeScript)
+## Precision
 
-Exchanges and custodial services often set `config.memo_required` (or `config.requiring_memo`) in their account data per [SEP-0029](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0029.md). A payment sent to such an account without a memo usually ends up as a stuck deposit.
-
-`extractRoutingAsync` runs `extractRouting` and then checks the destination against Horizon. When the account requires a memo but no routing ID was extracted, it appends:
-
-```typescript
-{ code: "MISSING_REQUIRED_MEMO", severity: "error", message: "..." }
-```
-
-```typescript
-import { extractRoutingAsync, fetchMemoRequirement } from "stellar-address-kit";
-
-const result = await extractRoutingAsync(
-  { destination: "GADDRESS...", memoType: "none", memoValue: null, sourceAccount: null },
-  { horizonUrl: "https://horizon.stellar.org", timeoutMs: 5000 }
-);
-
-// Or check an account directly:
-const required = await fetchMemoRequirement("GADDRESS...", {
-  horizonUrl: "https://horizon-testnet.stellar.org",
-});
-```
-
-| Option | Type | Description |
-|---|---|---|
-| `horizonUrl` | `string` | Horizon base URL. Defaults to `https://horizon.stellar.org`. |
-| `fetch` | `FetchLike` | Custom `fetch` implementation. Defaults to `globalThis.fetch`. |
-| `timeoutMs` | `number` | Request timeout in milliseconds. Defaults to `10000`; `0` disables it. |
-| `signal` | `AbortSignal` | Optional caller abort signal. |
-| `fetchMemoRequirement` | `(accountId) => Promise<boolean>` | Replaces the Horizon lookup, for example with a cache or an indexer. |
-| `allowHashRouting` | `boolean` | Forwarded to `extractRouting`. |
-
-Behaviour:
-
-- No lookup is made when the synchronous result already has a routing ID (including every M-address), has no base account (for example a contract sender), or reports a destination error.
-- A Horizon `404` (unfunded account) counts as "memo not required".
-- Lookup failures fail open: network errors, timeouts, non-2xx responses and unreadable bodies return the synchronous result unchanged. `fetchMemoRequirement` on its own rejects with `MemoRequirementLookupError` in these cases.
-- Values are base64-decoded, and `1` or `true` (case-insensitive) mean the memo is required.
+All uint64 routing IDs are represented as decimal strings. Do not convert them to JavaScript `Number`, Go `float64`, or Dart `int` on Flutter Web. The shared vectors include the `9007199254740993` precision canary and the uint64 boundary.

@@ -82,7 +82,29 @@ void main() {
             break;
 
           case 'extract_routing':
-            // extractRouting was removed; skip routing vectors here.
+            final destination = normalizeVectorDestination(
+              input['destination'].toString(),
+              expected['routingId'] ?? '0',
+            );
+            final severity = switch (input['minSeverityLevel']) {
+              'warn' => WarningSeverity.warn,
+              'error' => WarningSeverity.error,
+              _ => WarningSeverity.info,
+            };
+            final result = extractRoutingSync(RoutingInput(
+              destination: destination,
+              memoType: input['memoType']?.toString() ?? 'none',
+              memoValue: input['memoValue']?.toString(),
+              allowHashRouting: input['allowHashRouting'] == true,
+              minSeverityLevel: severity,
+            ));
+            expect(result.destinationBaseAccount,
+                normalizeExpectedBaseAccount(expected['destinationBaseAccount']));
+            expect(result.routingId, expected['routingId']);
+            expect(result.routingSource, expected['routingSource']);
+            expect(result.warnings.map((w) => w.toJson()).toList(),
+                expected['warnings']);
+            expect(result.destinationError?.toJson(), expected['destinationError']);
             break;
 
           default:
