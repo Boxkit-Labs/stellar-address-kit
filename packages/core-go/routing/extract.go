@@ -68,6 +68,13 @@ func severityRank(s WarningSeverity) int {
   switch s { case SeverityError: return 2; case SeverityWarn: return 1; default: return 0 }
 }
 func stringPtr(s string) *string { return &s }
+func isHexString(s string) bool {
+  if len(s) != 64 { return false }
+  for _, r := range s {
+    if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')) { return false }
+  }
+  return true
+}
 
 // ExtractRouting resolves a destination and its memo into canonical routing data.
 // It deliberately returns structured errors in Warnings and never panics on input.
@@ -97,7 +104,9 @@ func ExtractRouting(input RoutingInput) RoutingResult {
     case address.KindM:
       g, muxedID, decodeErr := muxed.DecodeMuxed(canonical)
       if decodeErr != nil {
-        warnings = append(warnings, RoutingWarning{Code:"INVALID_STRKEY", Severity:SeverityError, Message:"Destination is not a valid Stellar address."})
+        warning := RoutingWarning{Code:"INVALID_STRKEY", Severity:SeverityError, Message:"Destination is not a valid Stellar address."}
+        destinationError = &warning
+        warnings = append(warnings, warning)
       } else {
         base = stringPtr(g)
         id = stringPtr(new(big.Int).SetUint64(muxedID).String())
@@ -128,7 +137,7 @@ func ExtractRouting(input RoutingInput) RoutingResult {
       }
     case "hash", "return":
       if input.AllowHashRouting {
-        if len(input.MemoValue) == 64 {
+        if isHexString(input.MemoValue) {
           if _, ok := new(big.Int).SetString(input.MemoValue, 16); ok {
             id = stringPtr(strings.ToLower(input.MemoValue)); source = RoutingSourceMemo
             break
