@@ -51,6 +51,7 @@ class RoutingResult {
   final List<RoutingWarning> warnings;
   final BigInt? id;
   final SafeRoutingId? safeId;
+  final RoutingWarning? destinationError;
   const RoutingResult({
     required this.destinationBaseAccount,
     required this.routingId,
@@ -58,6 +59,7 @@ class RoutingResult {
     required this.warnings,
     required this.id,
     required this.safeId,
+    this.destinationError,
   });
   String get routingSource => source.name;
   String? get idString => routingId;
@@ -93,14 +95,16 @@ RoutingResult extractRoutingSync(RoutingInput input) {
   String? base;
   String? routingId;
   var source = RoutingSource.none;
+  RoutingWarning? destinationError;
   final kind = detect(canonical);
   if (kind == AddressKind.c) {
-    warnings.add(const RoutingWarning(
+    destinationError = const RoutingWarning(
       code: 'INVALID_DESTINATION',
       severity: WarningSeverity.error,
       message: 'C address is not a valid destination',
       context: {'destinationKind': 'C'},
-    ));
+    );
+    warnings.add(destinationError);
   } else if (kind == AddressKind.g) {
     base = canonical;
   } else if (kind == AddressKind.m) {
@@ -124,11 +128,12 @@ RoutingResult extractRoutingSync(RoutingInput input) {
       ));
     }
   } else {
-    warnings.add(const RoutingWarning(
+    destinationError = const RoutingWarning(
       code: 'INVALID_STRKEY',
       severity: WarningSeverity.error,
       message: 'Destination is not a valid Stellar address.',
-    ));
+    );
+    warnings.add(destinationError);
   }
 
   if (base != null && source != RoutingSource.muxed) {
@@ -168,9 +173,17 @@ RoutingResult extractRoutingSync(RoutingInput input) {
         ));
       }
     } else if (input.memoType == 'hash' || input.memoType == 'return') {
-      if (input.allowHashRouting && _hash.hasMatch(memoValue)) {
-        routingId = BigInt.parse(memoValue, radix: 16).toString();
-        source = RoutingSource.memo;
+      if (input.allowHashRouting) {
+        if (_hash.hasMatch(memoValue)) {
+          routingId = memoValue.toLowerCase();
+          source = RoutingSource.memo;
+        } else {
+          warnings.add(RoutingWarning(
+            code: 'MEMO_TEXT_UNROUTABLE',
+            severity: WarningSeverity.warn,
+            message: 'Memo type ${input.memoType} must be a 32-byte hexadecimal value.',
+          ));
+        }
       } else {
         warnings.add(RoutingWarning(
           code: 'UNSUPPORTED_MEMO_TYPE',
@@ -197,7 +210,8 @@ RoutingResult extractRoutingSync(RoutingInput input) {
     source: source,
     warnings: List.unmodifiable(filtered),
     id: exactId,
-    safeId: routingId == null && source != RoutingSource.muxed ? null : SafeRoutingId.tryParse(routingId ?? '0'),
+    safeId: routingId == null ? null : SafeRoutingId.tryParse(routingId),
+    destinationError: destinationError,
   );
 }
 
