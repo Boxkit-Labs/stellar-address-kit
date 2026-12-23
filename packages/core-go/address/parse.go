@@ -33,6 +33,17 @@ addr := &Address{
 Kind: kind,
 Raw:  raw,
 }
+if raw != input {
+addr.Warnings = append(addr.Warnings, Warning{
+Code:     WarnNonCanonicalAddress,
+Severity: SeverityWarn,
+Message:  "Address normalized to uppercase",
+Normalization: &Normalization{
+Original:   input,
+Normalized: raw,
+},
+})
+}
 
 if kind == KindM {
 versionByte, payload, err := DecodeStrKey(raw)
@@ -56,4 +67,26 @@ addr.MuxedID = id
 }
 
 return addr, nil
+}
+
+// ParseStellarAddressResult is the non-panicking, non-erroring form of Parse.
+// Exactly one of Address (when Valid) or Error (when !Valid) is set.
+type ParseStellarAddressResult struct {
+	Valid   bool
+	Address *Address
+	Error   *RoutingError
+}
+
+// ParseStellarAddress wraps Parse and reports failures as a value instead of
+// an error, for callers (such as SEP-0007 URI extraction) that never throw.
+func ParseStellarAddress(input string) ParseStellarAddressResult {
+	addr, err := Parse(input)
+	if err != nil {
+		var re RoutingError
+		if !errors.As(err, &re) {
+			re = RoutingError{Code: ErrUnknownPrefix, Input: input, Message: err.Error()}
+		}
+		return ParseStellarAddressResult{Valid: false, Error: &re}
+	}
+	return ParseStellarAddressResult{Valid: true, Address: addr}
 }

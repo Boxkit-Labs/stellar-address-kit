@@ -11,6 +11,9 @@ MockClient mock(int status, String body, {void Function(Uri)? onRequest}) =>
       return http.Response(body, status);
     });
 
+bool hasMissing(RoutingResult r) =>
+    r.warnings.any((w) => w.code == 'MISSING_REQUIRED_MEMO');
+
 void main() {
   group('fetchMemoRequirement', () {
     test('true for config.memo_required', () async {
@@ -48,6 +51,34 @@ void main() {
           throwsA(isA<FormatException>()));
       expect(fetchMemoRequirement('', client: mock(200, '{}')),
           throwsArgumentError);
+    });
+  });
+
+  group('extractRoutingAsync', () {
+    final required = mock(200, '{"data":{"config.memo_required":"MQ=="}}');
+
+    test('adds MISSING_REQUIRED_MEMO when memo absent', () async {
+      final r = await extractRoutingAsync(
+        RoutingInput(destination: baseG, memoType: 'none'),
+        client: required,
+      );
+      expect(hasMissing(r), isTrue);
+    });
+
+    test('no warning when memo provided', () async {
+      final r = await extractRoutingAsync(
+        RoutingInput(destination: baseG, memoType: 'id', memoValue: '42'),
+        client: required,
+      );
+      expect(hasMissing(r), isFalse);
+    });
+
+    test('fails open on lookup error', () async {
+      final r = await extractRoutingAsync(
+        RoutingInput(destination: baseG, memoType: 'none'),
+        client: mock(500, '{}'),
+      );
+      expect(hasMissing(r), isFalse);
     });
   });
 }

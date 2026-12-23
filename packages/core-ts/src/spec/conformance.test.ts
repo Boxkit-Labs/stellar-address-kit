@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { vectors as packagedVectors } from "@stellar-address-kit/spec";
-import { detect, encodeMuxed, decodeMuxed } from "../index";
+import { detect, encodeMuxed, decodeMuxed, extractRouting } from "../index";
 
 /**
  * Cross-platform conformance checks that sit on top of runner.test.ts.
@@ -108,5 +108,87 @@ describe("2^53+1 canary (id 9007199254740993)", () => {
   it("round-trips the largest uint64", () => {
     const encoded = encodeMuxed(VALID_G, BigInt(MAX_UINT64));
     expect(decodeMuxed(encoded).id.toString()).toBe(MAX_UINT64);
+  });
+
+  it("returns the canary as an exact decimal string from a MEMO_ID", () => {
+    const result = extractRouting({
+      destination: VALID_G,
+      memoType: "id",
+      memoValue: CANARY,
+      sourceAccount: null,
+    });
+    expect(String(result.routingId)).toBe(CANARY);
+    expect(result.routingSource).toBe("memo");
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("returns the canary as an exact decimal string from a muxed address", () => {
+    const result = extractRouting({
+      destination: encodeMuxed(VALID_G, BigInt(CANARY)),
+      memoType: "none",
+      memoValue: null,
+      sourceAccount: null,
+    });
+    expect(String(result.routingId)).toBe(CANARY);
+    expect(result.routingSource).toBe("muxed");
+  });
+});
+
+describe("canonicalization invariants hold for every routing vector", () => {
+  it("has routing vectors to check", () => {
+    expect(routingCases.length).toBeGreaterThan(0);
+  });
+
+  for (const c of routingCases) {
+    it(`[extract_routing] ${c.description}`, () => {
+      // The vectors store placeholder addresses that the runner swaps for
+      // real ones, so check the expected block here and the live result in
+      // runner.test.ts; both must satisfy the same invariants.
+      const { destinationBaseAccount, routingId } = c.expected;
+
+      if (destinationBaseAccount !== null) {
+        expect(destinationBaseAccount).toBe(destinationBaseAccount.toUpperCase());
+      }
+      if (routingId !== null) {
+        expect(typeof routingId).toBe("string");
+        expect(routingId).toMatch(CANONICAL_ROUTING_ID);
+      }
+    });
+  }
+
+  it("uppercases a lowercase base account and strips leading zeros live", () => {
+    const upper = extractRouting({
+      destination: VALID_G.toLowerCase(),
+      memoType: "id",
+      memoValue: "0007",
+      sourceAccount: null,
+    });
+    expect(upper.destinationBaseAccount).toBe(VALID_G);
+    expect(String(upper.routingId)).toBe("7");
+    expect(upper.warnings.map((w) => w.code)).toContain("NON_CANONICAL_ROUTING_ID");
+  });
+
+  it("keeps a lone zero as '0' without a leading-zero warning", () => {
+    const result = extractRouting({
+      destination: VALID_G,
+      memoType: "id",
+      memoValue: "0",
+      sourceAccount: null,
+    });
+    expect(String(result.routingId)).toBe("0");
+    expect(result.warnings.map((w) => w.code)).not.toContain(
+      "NON_CANONICAL_ROUTING_ID"
+    );
+  });
+
+  it("returns uppercase output for a lowercase detect vector", () => {
+    const lower = VALID_G.toLowerCase();
+    expect(detect(lower)).toBe("G");
+    expect(extractRouting({
+      destination: lower,
+      memoType: "none",
+      memoValue: null,
+      sourceAccount: null,
+    }).destinationBaseAccount).toBe(VALID_G);
   });
 });

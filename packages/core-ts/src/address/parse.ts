@@ -1,6 +1,6 @@
 import { decodeMuxed } from "../muxed/decode";
 import { detect } from "./detect";
-import type { ParseResult } from "./types";
+import type { Address, ErrorCode, ParseResult, Warning } from "./types";
 import { AddressParseError } from "../address/errors";
 
 /** Base32 alphabet used by StrKey (RFC 4648 without padding). */
@@ -87,11 +87,23 @@ export function parse(address: string): ParseResult {
     );
   }
 
+  const warnings: Warning[] =
+    address !== up
+      ? [
+          {
+            code: "NON_CANONICAL_ADDRESS",
+            severity: "warn",
+            message: "Address normalized to uppercase",
+            normalization: { original: address, normalized: up },
+          },
+        ]
+      : [];
+
   switch (kind) {
     case "G":
-      return { kind: "G", address: up };
+      return { kind: "G", address: up, warnings };
     case "C":
-      return { kind: "C", address: up };
+      return { kind: "C", address: up, warnings };
     case "M": {
       try {
         const decoded = decodeMuxed(up);
@@ -100,6 +112,7 @@ export function parse(address: string): ParseResult {
           address: up,
           baseG: decoded.baseG,
           muxedId: decoded.id,
+          warnings,
         };
       } catch (error) {
         if (error instanceof AddressParseError) {
@@ -113,5 +126,29 @@ export function parse(address: string): ParseResult {
         );
       }
     }
+  }
+}
+
+export type ParseStellarAddressResult =
+  | { valid: true; address: Address }
+  | { valid: false; error: { code: ErrorCode; input: string; message: string } };
+
+/**
+ * Non-throwing form of {@link parse}: reports failures as a value, for callers
+ * such as SEP-0007 URI extraction that never throw.
+ */
+export function parseStellarAddress(address: string): ParseStellarAddressResult {
+  try {
+    const result = parse(address);
+    if (result.kind === "invalid") return { valid: false, error: result.error };
+    return { valid: true, address: result };
+  } catch (error) {
+    if (error instanceof AddressParseError) {
+      return {
+        valid: false,
+        error: { code: error.code, input: address, message: error.message },
+      };
+    }
+    throw error;
   }
 }

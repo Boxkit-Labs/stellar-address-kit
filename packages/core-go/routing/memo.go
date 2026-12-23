@@ -2,6 +2,8 @@ package routing
 
 import (
 	"strings"
+
+	"github.com/Boxkit-Labs/stellar-address-kit/packages/core-go/address"
 )
 
 // uint64MaxStr is the decimal string representation of math.MaxUint64.
@@ -9,6 +11,7 @@ const uint64MaxStr = "18446744073709551615"
 
 type NormalizeResult struct {
 	Normalized string
+	Warnings   []address.Warning
 }
 
 // isAllDigits reports whether s is non-empty and contains only ASCII decimal digits.
@@ -48,11 +51,22 @@ func NormalizeMemoTextID(s string) NormalizeResult {
 		normalized = "0"
 	}
 
-	if !fitsUint64(normalized) {
-		return NormalizeResult{}
+	var warnings []address.Warning
+	if normalized != s {
+		warnings = []address.Warning{{
+			Code:     address.WarnNonCanonicalRoutingID,
+			Severity: "warn",
+			Message:  "Memo routing ID had leading zeros. Normalized to canonical decimal.",
+			Normalization: &address.Normalization{
+				Original:   s,
+				Normalized: normalized,
+			},
+		}}
 	}
 
-	return NormalizeResult{
-		Normalized: normalized,
+	if !fitsUint64(normalized) {
+		return NormalizeResult{Warnings: warnings}
 	}
+
+	return NormalizeResult{Normalized: normalized, Warnings: warnings}
 }
