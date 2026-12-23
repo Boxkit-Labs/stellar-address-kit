@@ -1,9 +1,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { TypeBadge, AddressType } from './components/TypeBadge';
+import { TypeBadge } from './components/TypeBadge';
+import type { AddressType } from './components/TypeBadge';
 import { WarningList } from './components/WarningList';
 import type { ParseMessage } from './components/WarningList';
 import { MemoField } from './components/MemoField';
-import { detect, parse } from '../packages/core-ts';
+import { detect, parse, AddressParseError } from '../packages/core-ts/src/index';
+import type { ParseResult } from '../packages/core-ts/src/index';
 
 const DEBOUNCE_MS = 300;
 
@@ -30,16 +32,12 @@ export const AddressInput: React.FC = () => {
     }
   }, [debouncedAddress]);
 
-  const parseResult = useMemo(() => {
+  const parseOutcome = useMemo<{ result: ParseResult | null; error: unknown } | null>(() => {
     if (!debouncedAddress) return null;
     try {
-      return parse(debouncedAddress);
+      return { result: parse(debouncedAddress), error: null };
     } catch (err) {
-      return {
-        valid: false,
-        warnings: [],
-        errors: [err instanceof Error ? err.message : 'Unable to parse address'],
-      };
+      return { result: null, error: err };
     }
   }, [debouncedAddress]);
 
@@ -47,12 +45,21 @@ export const AddressInput: React.FC = () => {
 
   const messages = useMemo<ParseMessage[]>(() => {
     const list: ParseMessage[] = [];
-    if (parseResult) {
-      for (const e of parseResult.errors || []) {
-        list.push({ severity: 'error', message: typeof e === 'string' ? e : e.message });
+    const result = parseOutcome?.result;
+    if (result) {
+      if (result.kind === 'invalid') {
+        list.push({ severity: 'error', message: result.error.message });
       }
-      for (const w of parseResult.warnings || []) {
-        list.push({ severity: 'warning', message: typeof w === 'string' ? w : w.message });
+    }
+    const error = parseOutcome?.error;
+    if (error) {
+      if (error instanceof AddressParseError) {
+        list.push({ severity: 'error', message: error.message });
+      } else {
+        list.push({
+          severity: 'error',
+          message: error instanceof Error ? error.message : 'Unable to parse address',
+        });
       }
     }
     if (type === 'C') {
@@ -62,7 +69,7 @@ export const AddressInput: React.FC = () => {
       });
     }
     return list;
-  }, [parseResult, type]);
+  }, [parseOutcome, type]);
 
   const hasError = messages.some((m) => m.severity === 'error');
 

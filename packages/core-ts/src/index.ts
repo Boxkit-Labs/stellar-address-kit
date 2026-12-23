@@ -14,5 +14,4 @@ export {
   severityRank,
 } from "./routing/warnings";
 export * from "./routing/memoRequirement";
-export * from "./routing/federation";
-export * from "./routing/extractFromTx";
+export * from "./routing/extractFromURI";

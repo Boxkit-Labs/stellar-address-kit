@@ -1,34 +1,65 @@
 import React from 'react';
 
-interface WarningListProps {
-  warnings: string[];
+export type ParseMessageSeverity = 'error' | 'warning';
+
+export interface ParseMessage {
+  severity: ParseMessageSeverity;
+  message: string;
 }
 
-export const WarningList: React.FC<WarningListProps> = ({ warnings }) => {
-  if (!warnings || warnings.length === 0) return null;
+export interface WarningListProps {
+  messages?: ParseMessage[];
+  /** Backwards-compatible string warnings (rendered as warnings). */
+  warnings?: string[];
+}
+
+const styleBySeverity: Record<ParseMessageSeverity, React.CSSProperties> = {
+  error: {
+    background: '#fef2f2',
+    border: '1px solid #ef4444',
+    color: '#991b1b',
+  },
+  warning: {
+    background: '#fffbeb',
+    border: '1px solid #f59e0b',
+    color: '#92400e',
+  },
+};
+
+export const WarningList: React.FC<WarningListProps> = ({ messages, warnings }) => {
+  const normalized: ParseMessage[] = [
+    ...(messages ?? []),
+    ...(warnings ?? []).map((w) => ({ severity: 'warning' as const, message: w })),
+  ];
+
+  if (normalized.length === 0) return null;
 
   return (
-    <div
+    <ul
+      role="alert"
       style={{
-        marginTop: '0.5rem',
-        padding: '0.75rem',
-        backgroundColor: '#fffbeb',
-        border: '1px solid #fde68a',
-        borderRadius: '0.375rem',
-        color: '#92400e',
-        fontSize: '0.875rem'
+        listStyle: 'none',
+        margin: '0.75rem 0 0 0',
+        padding: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '0.5rem',
       }}
     >
-      <div style={{ fontWeight: 'bold', marginBottom: '0.25rem' }}>
-        ⚠️ Warnings:
-      </div>
-      <ul style={{ margin: 0, paddingLeft: '1.25rem' }}>
-        {warnings.map((warning, idx) => (
-          <li key={idx} style={{ marginBottom: '0.25rem' }}>
-            {warning}
-          </li>
-        ))}
-      </ul>
-    </div>
+      {normalized.map((msg, idx) => (
+        <li
+          key={`${msg.severity}-${idx}`}
+          style={{
+            padding: '0.5rem 0.75rem',
+            borderRadius: '0.375rem',
+            fontSize: '0.875rem',
+            lineHeight: 1.4,
+            ...styleBySeverity[msg.severity],
+          }}
+        >
+          {msg.message}
+        </li>
+      ))}
+    </ul>
   );
 };

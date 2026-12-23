@@ -5,151 +5,122 @@ import (
 	"encoding/hex"
 	"net/url"
 	"strings"
+
+	"github.com/Boxkit-Labs/stellar-address-kit/packages/core-go/address"
 )
 
-// URIErrorCode classifies SEP-0007 URI failures.
-type URIErrorCode string
+type URIRoutingErrorCode string
 
 const (
-	URIErrInvalidURI           URIErrorCode = "INVALID_URI"
-	URIErrUnsupportedOperation URIErrorCode = "UNSUPPORTED_OPERATION"
-	URIErrMissingDestination   URIErrorCode = "MISSING_DESTINATION"
-	URIErrInvalidEncoding      URIErrorCode = "INVALID_ENCODING"
+	URIInvalidURI           URIRoutingErrorCode = "INVALID_URI"
+	URIUnsupportedOperation URIRoutingErrorCode = "UNSUPPORTED_OPERATION"
+	URIMissingDestination   URIRoutingErrorCode = "MISSING_DESTINATION"
+	URIInvalidEncoding      URIRoutingErrorCode = "INVALID_ENCODING"
 )
 
-// URIError is a structured SEP-0007 parsing error.
-type URIError struct {
-	Code    URIErrorCode `json:"code"`
-	Message string       `json:"message"`
+type URIRoutingError struct {
+	Code    URIRoutingErrorCode `json:"code"`
+	Message string              `json:"message"`
 }
 
-// URIRoutingResult is the outcome of ExtractRoutingFromURI. Result is nil
-// when Error is set.
+type URIRoutingValue struct {
+	Destination string `json:"destination"`
+	Memo        string `json:"memo,omitempty"`
+	MemoType    string `json:"memo_type,omitempty"`
+	Amount      string `json:"amount,omitempty"`
+	AssetCode   string `json:"asset_code,omitempty"`
+	AssetIssuer string `json:"asset_issuer,omitempty"`
+}
+
 type URIRoutingResult struct {
-	Result      *RoutingResult `json:"result,omitempty"`
-	Error       *URIError      `json:"error,omitempty"`
-	Amount      string         `json:"amount,omitempty"`
-	AssetCode   string         `json:"assetCode,omitempty"`
-	AssetIssuer string         `json:"assetIssuer,omitempty"`
+	OK    bool             `json:"ok"`
+	Value *URIRoutingValue `json:"value,omitempty"`
+	Error *URIRoutingError `json:"error,omitempty"`
 }
 
-const uriScheme = "web+stellar:"
-
-var sepMemoTypes = map[string]string{
-	"MEMO_TEXT":   "text",
-	"MEMO_ID":     "id",
-	"MEMO_HASH":   "hash",
-	"MEMO_RETURN": "return",
+func uriErr(code URIRoutingErrorCode, message string) URIRoutingResult {
+	return URIRoutingResult{OK: false, Error: &URIRoutingError{Code: code, Message: message}}
 }
 
-func uriFail(code URIErrorCode, msg string) URIRoutingResult {
-	return URIRoutingResult{Error: &URIError{Code: code, Message: msg}}
+func isHex32Bytes(s string) bool {
+	if len(s) != 64 { return false }
+	_, err := hex.DecodeString(s)
+	return err == nil
 }
 
-func base64ToHex(v string) (string, bool) {
-	s := strings.NewReplacer("-", "+", "_", "/").Replace(v)
-	s = strings.TrimRight(s, "=")
-	if len(s)%4 == 1 {
-		return "", false
+func decodeBase64Memo(s string) ([]byte, bool) {
+	normalized := strings.TrimSpace(s)
+	normalized = strings.ReplaceAll(normalized, "-", "+")
+	normalized = strings.ReplaceAll(normalized, "_", "/")
+	if m := len(normalized) % 4; m != 0 {
+		if m == 1 { return nil, false }
+		normalized += strings.Repeat("=", 4-m)
 	}
-	s += strings.Repeat("=", (4-len(s)%4)%4)
-	b, err := base64.StdEncoding.DecodeString(s)
-	if err != nil || len(b) != 32 {
-		return "", false
+	b, err := base64.StdEncoding.DecodeString(normalized)
+	if err != nil {
+		b2, err2 := base64.RawStdEncoding.DecodeString(strings.TrimSpace(s))
+		if err2 != nil { return nil, false }
+		b = b2
 	}
-	return hex.EncodeToString(b), true
+	return b, true
 }
 
-// ExtractRoutingFromURI parses a SEP-0007 web+stellar:pay URI and delegates to
-// ExtractRouting. It never panics; failures are reported in Error.
-func ExtractRoutingFromURI(uri string) (out URIRoutingResult) {
-	defer func() {
-		if r := recover(); r != nil {
-			out = uriFail(URIErrInvalidURI, "failed to process URI")
-		}
-	}()
+func normalizeMemoValue(memoType, memo string, hasMemoType, hasMemo bool) (string, *URIRoutingError) {
+	if !hasMemo { return "", nil }
+	if !hasMemoType { return memo, nil }
+	t := strings.ToUpper(strings.TrimSpace(memoType))
+	if t != "MEMO_HASH" && t != "MEMO_RETURN" { return memo, nil }
+	trimmed := strings.TrimSpace(memo)
+	if isHex32Bytes(trimmed) { return strings.ToLower(trimmed), nil }
+	b, ok := decodeBase64Memo(trimmed)
+	if !ok || len(b) != 32 {
+		return "", &URIRoutingError{Code: URIInvalidEncoding, Message: "MEMO_HASH/MEMO_RETURN must be 32 bytes encoded as hex or base64."}
+	}
+	return hex.EncodeToString(b), nil
+}
 
-	trimmed := strings.TrimSpace(uri)
-	if trimmed == "" {
-		return uriFail(URIErrInvalidURI, "URI must be a non-empty string")
+// ExtractRoutingFromURI parses a SEP-0007 web+stellar:pay URI without throwing.
+func ExtractRoutingFromURI(raw string) URIRoutingResult {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" { return uriErr(URIInvalidURI, "URI must be a non-empty string.") }
+	lower := strings.ToLower(trimmed)
+	if !strings.HasPrefix(lower, "web+stellar:") { return uriErr(URIInvalidURI, "URI must use the web+stellar: scheme.") }
+	rest := trimmed[len("web+stellar:"):]
+	opAndMaybeQuery := rest
+	query := ""
+	if idx := strings.Index(rest, "?"); idx >= 0 { opAndMaybeQuery = rest[:idx]; query = rest[idx+1:] }
+	operation := strings.TrimLeft(opAndMaybeQuery, "/")
+	if operation == "" { return uriErr(URIInvalidURI, "Missing web+stellar operation.") }
+	if !strings.EqualFold(operation, "pay") {
+		return uriErr(URIUnsupportedOperation, "Unsupported web+stellar operation '"+operation+"'. Only 'pay' is supported.")
 	}
-	if len(trimmed) < len(uriScheme) || !strings.EqualFold(trimmed[:len(uriScheme)], uriScheme) {
-		return uriFail(URIErrInvalidURI, "URI must start with "+uriScheme)
-	}
-
-	rest := trimmed[len(uriScheme):]
-	if i := strings.Index(rest, "#"); i >= 0 {
-		rest = rest[:i]
-	}
-	operation, query := rest, ""
-	if i := strings.Index(rest, "?"); i >= 0 {
-		operation, query = rest[:i], rest[i+1:]
-	}
-	operation = strings.ToLower(operation)
-
-	switch operation {
-	case "pay":
-	case "tx":
-		return uriFail(URIErrUnsupportedOperation, "operation 'tx' is not supported")
-	default:
-		return uriFail(URIErrInvalidURI, "unknown SEP-0007 operation '"+operation+"'")
-	}
-
-	params := map[string]string{}
-	for _, pair := range strings.Split(query, "&") {
-		if pair == "" {
-			continue
-		}
-		rawKey, rawVal := pair, ""
-		if i := strings.Index(pair, "="); i >= 0 {
-			rawKey, rawVal = pair[:i], pair[i+1:]
-		}
-		key, err1 := url.PathUnescape(rawKey)
-		val, err2 := url.PathUnescape(rawVal)
-		if err1 != nil || err2 != nil {
-			return uriFail(URIErrInvalidEncoding, "query contains invalid percent-encoding")
-		}
-		if _, ok := params[key]; !ok {
-			params[key] = val
+	values, err := url.ParseQuery(query)
+	if err != nil { return uriErr(URIInvalidEncoding, "URI contains invalid percent-encoding.") }
+	for _, part := range strings.Split(query, "&") {
+		if part == "" { continue }
+		kv := strings.SplitN(part, "=", 2)
+		for _, s := range kv {
+			if _, e := url.QueryUnescape(s); e != nil { return uriErr(URIInvalidEncoding, "URI contains invalid percent-encoding.") }
 		}
 	}
-
-	destination := strings.TrimSpace(params["destination"])
-	if destination == "" {
-		return uriFail(URIErrMissingDestination, "missing 'destination' parameter")
+	get := func(key string) (string, bool) {
+		v, ok := values[key]
+		if !ok || len(v) == 0 { return "", false }
+		return v[0], true
 	}
-
-	memoType, memoValue := "none", ""
-	if memo := params["memo"]; memo != "" {
-		sepType := "MEMO_TEXT"
-		if t, ok := params["memo_type"]; ok {
-			sepType = strings.ToUpper(t)
-		}
-		mapped, ok := sepMemoTypes[sepType]
-		if !ok {
-			return uriFail(URIErrInvalidURI, "unsupported memo_type '"+sepType+"'")
-		}
-		memoType, memoValue = mapped, memo
-		if mapped == "hash" || mapped == "return" {
-			h, ok := base64ToHex(memo)
-			if !ok {
-				return uriFail(URIErrInvalidEncoding, "memo for "+sepType+" must be base64-encoded 32 bytes")
-			}
-			memoValue = h
-		}
-	}
-
-	// ExtractRouting reports destination problems through DestinationError and
-	// warnings rather than panicking, so no extra guard is needed here.
-	result := ExtractRouting(RoutingInput{
-		Destination: destination,
-		MemoType:    memoType,
-		MemoValue:   memoValue,
-	})
-	return URIRoutingResult{
-		Result:      &result,
-		Amount:      params["amount"],
-		AssetCode:   params["asset_code"],
-		AssetIssuer: params["asset_issuer"],
-	}
+	destination, hasDest := get("destination")
+	if !hasDest || strings.TrimSpace(destination) == "" { return uriErr(URIMissingDestination, "Missing required 'destination' parameter.") }
+	parsed := address.ParseStellarAddress(destination)
+	if !parsed.Valid { return uriErr(URIInvalidURI, "Invalid destination address: "+string(parsed.Error.Code)+".") }
+	memoType, hasMemoType := get("memo_type")
+	memo, hasMemo := get("memo")
+	normalizedMemo, memoErr := normalizeMemoValue(memoType, memo, hasMemoType, hasMemo)
+	if memoErr != nil { return URIRoutingResult{OK: false, Error: memoErr} }
+	out := &URIRoutingValue{Destination: destination}
+	if hasMemo { out.Memo = normalizedMemo }
+	if hasMemoType { out.MemoType = memoType }
+	if v, ok := get("amount"); ok { out.Amount = v }
+	if v, ok := get("asset_code"); ok { out.AssetCode = v }
+	if v, ok := get("asset_issuer"); ok { out.AssetIssuer = v }
+	return URIRoutingResult{OK: true, Value: out}
 }
