@@ -5,8 +5,9 @@
   "packages": [
     {
       "name": "stellar_address_kit",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "dependencies": [
+        "http",
         "meta"
       ],
       "devDependencies": [
@@ -443,6 +444,16 @@
       "dependencies": [
         "meta",
         "path"
+      ]
+    },
+    {
+      "name": "http",
+      "version": "1.7.0",
+      "dependencies": [
+        "async",
+        "http_parser",
+        "meta",
+        "web"
       ]
     }
   ],
