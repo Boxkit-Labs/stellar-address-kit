@@ -12,7 +12,10 @@
       "expected": {
         "mAddress": "MAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQACAAAAAAAAAAAAD672"
       },
-      "tags": ["positive", "edge"]
+      "tags": [
+        "positive",
+        "edge"
+      ]
     },
     {
       "module": "muxed_encode",
@@ -24,7 +27,10 @@
       "expected": {
         "mAddress": "MAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQACAAAAAAAAAAAAHOO2"
       },
-      "tags": ["positive", "edge"]
+      "tags": [
+        "positive",
+        "edge"
+      ]
     },
     {
       "module": "muxed_encode",
@@ -36,7 +42,11 @@
       "expected": {
         "mAddress": "MAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQACABAAAAAAAAAAAFZG"
       },
-      "tags": ["positive", "edge", "interop"]
+      "tags": [
+        "positive",
+        "edge",
+        "interop"
+      ]
     },
     {
       "module": "muxed_encode",
@@ -48,7 +58,11 @@
       "expected": {
         "mAddress": "MAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQACABAAAAAAAAAAEVIG"
       },
-      "tags": ["positive", "edge", "interop"]
+      "tags": [
+        "positive",
+        "edge",
+        "interop"
+      ]
     },
     {
       "module": "muxed_encode",
@@ -60,7 +74,11 @@
       "expected": {
         "mAddress": "MAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQAD7777777777774OFW"
       },
-      "tags": ["positive", "edge", "interop"]
+      "tags": [
+        "positive",
+        "edge",
+        "interop"
+      ]
     },
     {
       "module": "muxed_decode",
@@ -73,7 +91,10 @@
         "baseG": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
         "id": "0"
       },
-      "tags": ["positive", "edge"]
+      "tags": [
+        "positive",
+        "edge"
+      ]
     },
     {
       "module": "muxed_decode",
@@ -86,7 +107,10 @@
         "baseG": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
         "id": "1"
       },
-      "tags": ["positive", "edge"]
+      "tags": [
+        "positive",
+        "edge"
+      ]
     },
     {
       "module": "muxed_decode",
@@ -99,7 +123,11 @@
         "baseG": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
         "id": "9007199254740992"
       },
-      "tags": ["positive", "edge", "interop"]
+      "tags": [
+        "positive",
+        "edge",
+        "interop"
+      ]
     },
     {
       "module": "muxed_decode",
@@ -112,7 +140,11 @@
         "baseG": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
         "id": "9007199254740993"
       },
-      "tags": ["positive", "edge", "interop"]
+      "tags": [
+        "positive",
+        "edge",
+        "interop"
+      ]
     },
     {
       "module": "muxed_decode",
@@ -125,7 +157,11 @@
         "baseG": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
         "id": "18446744073709551615"
       },
-      "tags": ["positive", "edge", "interop"]
+      "tags": [
+        "positive",
+        "edge",
+        "interop"
+      ]
     },
     {
       "module": "muxed_decode",
@@ -136,7 +172,10 @@
       "expected": {
         "expected_error": "invalid encoded string"
       },
-      "tags": ["negative", "edge"]
+      "tags": [
+        "negative",
+        "edge"
+      ]
     },
     {
       "module": "detect",
@@ -159,7 +198,10 @@
           }
         ]
       },
-      "tags": ["negative", "edge"]
+      "tags": [
+        "negative",
+        "edge"
+      ]
     },
     {
       "module": "extract_routing",
@@ -174,7 +216,10 @@
         "routingSource": "muxed",
         "warnings": []
       },
-      "tags": ["positive", "interop"]
+      "tags": [
+        "positive",
+        "interop"
+      ]
     },
     {
       "module": "extract_routing",
@@ -198,7 +243,9 @@
           }
         ]
       },
-      "tags": ["negative"]
+      "tags": [
+        "negative"
+      ]
     },
     {
       "module": "extract_routing",
@@ -214,7 +261,9 @@
         "routingSource": "memo",
         "warnings": []
       },
-      "tags": ["positive"]
+      "tags": [
+        "positive"
+      ]
     },
     {
       "module": "extract_routing",
@@ -230,7 +279,10 @@
         "routingSource": "memo",
         "warnings": []
       },
-      "tags": ["positive", "edge"]
+      "tags": [
+        "positive",
+        "edge"
+      ]
     },
     {
       "module": "extract_routing",
@@ -246,7 +298,9 @@
         "routingSource": "memo",
         "warnings": []
       },
-      "tags": ["positive"]
+      "tags": [
+        "positive"
+      ]
     },
     {
       "module": "extract_routing",
@@ -272,7 +326,10 @@
           }
         ]
       },
-      "tags": ["negative", "edge"]
+      "tags": [
+        "negative",
+        "edge"
+      ]
     },
     {
       "module": "detect",
@@ -291,7 +348,10 @@
           }
         ]
       },
-      "tags": ["negative", "edge"]
+      "tags": [
+        "negative",
+        "edge"
+      ]
     },
     {
       "module": "detect",
@@ -310,7 +370,10 @@
           }
         ]
       },
-      "tags": ["negative", "edge"]
+      "tags": [
+        "negative",
+        "edge"
+      ]
     },
     {
       "module": "detect",
@@ -329,7 +392,10 @@
           }
         ]
       },
-      "tags": ["negative", "edge"]
+      "tags": [
+        "negative",
+        "edge"
+      ]
     },
     {
       "module": "extract_routing",
@@ -622,6 +688,216 @@
       "tags": [
         "negative",
         "edge"
+      ]
+    },
+    {
+      "module": "extract_routing",
+      "description": "empty destination returns structured UNKNOWN_PREFIX destinationError without throwing",
+      "input": {
+        "destination": "",
+        "memoType": "none"
+      },
+      "expected": {
+        "destinationBaseAccount": null,
+        "routingId": null,
+        "routingSource": "none",
+        "warnings": [],
+        "destinationError": {
+          "code": "UNKNOWN_PREFIX",
+          "message": "Invalid address"
+        }
+      },
+      "tags": [
+        "negative",
+        "edge"
+      ]
+    },
+    {
+      "module": "extract_routing",
+      "description": "invalid prefix returns structured UNKNOWN_PREFIX destinationError without throwing",
+      "input": {
+        "destination": "XAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
+        "memoType": "none"
+      },
+      "expected": {
+        "destinationBaseAccount": null,
+        "routingId": null,
+        "routingSource": "none",
+        "warnings": [],
+        "destinationError": {
+          "code": "UNKNOWN_PREFIX",
+          "message": "Invalid address"
+        }
+      },
+      "tags": [
+        "negative",
+        "edge"
+      ]
+    },
+    {
+      "module": "extract_routing",
+      "description": "seed key destination returns structured REJECTED_SEED_KEY destinationError",
+      "input": {
+        "destination": "SBZVMB74W5CWLWHLMIUBJD3JXWQGBU4QSI6YZFG5CKJLQX5YFZZXCVQN",
+        "memoType": "none"
+      },
+      "expected": {
+        "destinationBaseAccount": null,
+        "routingId": null,
+        "routingSource": "none",
+        "warnings": [],
+        "destinationError": {
+          "code": "REJECTED_SEED_KEY",
+          "message": "Seed keys are not valid addresses"
+        }
+      },
+      "tags": [
+        "negative",
+        "edge"
+      ]
+    },
+    {
+      "module": "extract_routing",
+      "description": "federation destination returns FEDERATION_ADDRESS_NOT_SUPPORTED destinationError",
+      "input": {
+        "destination": "alice*stellar.org",
+        "memoType": "none"
+      },
+      "expected": {
+        "destinationBaseAccount": null,
+        "routingId": null,
+        "routingSource": "none",
+        "warnings": [],
+        "destinationError": {
+          "code": "FEDERATION_ADDRESS_NOT_SUPPORTED",
+          "message": "Federation addresses are not supported"
+        }
+      },
+      "tags": [
+        "negative",
+        "edge"
+      ]
+    },
+    {
+      "module": "extract_routing",
+      "description": "short destination returns INVALID_LENGTH destinationError",
+      "input": {
+        "destination": "G",
+        "memoType": "none"
+      },
+      "expected": {
+        "destinationBaseAccount": null,
+        "routingId": null,
+        "routingSource": "none",
+        "warnings": [],
+        "destinationError": {
+          "code": "INVALID_LENGTH",
+          "message": "Invalid address length: expected 56 for G addresses, got 1"
+        }
+      },
+      "tags": [
+        "negative",
+        "edge"
+      ]
+    },
+    {
+      "module": "extract_routing",
+      "description": "destination with non-base32 character returns INVALID_BASE32 destinationError",
+      "input": {
+        "destination": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRS0",
+        "memoType": "none"
+      },
+      "expected": {
+        "destinationBaseAccount": null,
+        "routingId": null,
+        "routingSource": "none",
+        "warnings": [],
+        "destinationError": {
+          "code": "INVALID_BASE32",
+          "message": "Address contains invalid Base32 characters"
+        }
+      },
+      "tags": [
+        "negative",
+        "edge"
+      ]
+    },
+    {
+      "module": "extract_routing",
+      "description": "M-address with MEMO_ID emits MEMO_PRESENT_WITH_MUXED warning",
+      "input": {
+        "destination": "MAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQACABAAAAAAAAAAEVIG",
+        "memoType": "id",
+        "memoValue": "42"
+      },
+      "expected": {
+        "destinationBaseAccount": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
+        "routingId": "9007199254740993",
+        "routingSource": "muxed",
+        "warnings": [
+          {
+            "code": "MEMO_PRESENT_WITH_MUXED",
+            "severity": "warn",
+            "message": "Routing ID found in both M-address and Memo. M-address ID takes precedence."
+          }
+        ]
+      },
+      "tags": [
+        "negative",
+        "edge",
+        "interop"
+      ]
+    },
+    {
+      "module": "extract_routing",
+      "description": "M-address with numeric MEMO_TEXT emits MEMO_PRESENT_WITH_MUXED warning",
+      "input": {
+        "destination": "MAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQACABAAAAAAAAAAEVIG",
+        "memoType": "text",
+        "memoValue": "42"
+      },
+      "expected": {
+        "destinationBaseAccount": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
+        "routingId": "9007199254740993",
+        "routingSource": "muxed",
+        "warnings": [
+          {
+            "code": "MEMO_PRESENT_WITH_MUXED",
+            "severity": "warn",
+            "message": "Routing ID found in both M-address and Memo. M-address ID takes precedence."
+          }
+        ]
+      },
+      "tags": [
+        "negative",
+        "edge",
+        "interop"
+      ]
+    },
+    {
+      "module": "extract_routing",
+      "description": "M-address with non-numeric MEMO_TEXT emits MEMO_IGNORED_FOR_MUXED warning",
+      "input": {
+        "destination": "MAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQACABAAAAAAAAAAEVIG",
+        "memoType": "text",
+        "memoValue": "order-ref-abc"
+      },
+      "expected": {
+        "destinationBaseAccount": "GAYCUYT553C5LHVE2XPW5GMEJT4BXGM7AHMJWLAPZP53KJO7EIQADRSI",
+        "routingId": "9007199254740993",
+        "routingSource": "muxed",
+        "warnings": [
+          {
+            "code": "MEMO_IGNORED_FOR_MUXED",
+            "severity": "info",
+            "message": "Memo present with M-address. Any potential routing ID in memo is ignored."
+          }
+        ]
+      },
+      "tags": [
+        "negative",
+        "edge",
+        "interop"
       ]
     }
   ]

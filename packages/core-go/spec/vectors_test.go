@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/Boxkit-Labs/stellar-address-kit/packages/core-go/address"
 	"github.com/Boxkit-Labs/stellar-address-kit/packages/core-go/muxed"
+	"github.com/Boxkit-Labs/stellar-address-kit/packages/core-go/routing"
 )
 
 const (
@@ -72,6 +74,19 @@ func optionalString(value interface{}) string {
 	return fmt.Sprintf("%v", value)
 }
 
+func warningsAsJSONValue(t *testing.T, warnings []address.Warning) interface{} {
+	t.Helper()
+	encoded, err := json.Marshal(warnings)
+	if err != nil {
+		t.Fatalf("failed to marshal routing warnings: %v", err)
+	}
+	var value interface{}
+	if err := json.Unmarshal(encoded, &value); err != nil {
+		t.Fatalf("failed to decode routing warnings: %v", err)
+	}
+	return value
+}
+
 // TestSpecVectors replays every case in spec/vectors.json. The name is what
 // the ci-go workflow selects with `-run TestSpecVectors`.
 func TestSpecVectors(t *testing.T) {
@@ -131,7 +146,58 @@ func TestSpecVectors(t *testing.T) {
 				}
 
 			case "extract_routing":
-				// extractRouting was removed; skip routing vectors here.
+				destination, err := normalizeVectorDestination(
+					tc.Input["destination"].(string),
+					tc.Expected["routingId"],
+				)
+				if err != nil {
+					t.Fatalf("failed to normalize routing vector destination: %v", err)
+				}
+
+				result := routing.ExtractRouting(routing.RoutingInput{
+					Destination:   destination,
+					MemoType:      optionalString(tc.Input["memoType"]),
+					MemoValue:     optionalString(tc.Input["memoValue"]),
+					SourceAccount: optionalString(tc.Input["sourceAccount"]),
+					MinSeverityLevel: address.WarningSeverity(
+						optionalString(tc.Input["minSeverityLevel"])),
+				})
+
+				if got, want := result.DestinationBaseAccount, normalizeExpectedBaseAccount(tc.Expected["destinationBaseAccount"]); got != want {
+					t.Errorf("DestinationBaseAccount = %q, want %q", got, want)
+				}
+
+				gotID := ""
+				if result.RoutingID != nil {
+					gotID = result.RoutingID.String()
+				}
+				wantID := optionalString(tc.Expected["routingId"])
+				if gotID != wantID {
+					t.Errorf("RoutingID = %q, want %q", gotID, wantID)
+				}
+				if result.RoutingSource != optionalString(tc.Expected["routingSource"]) {
+					t.Errorf("RoutingSource = %q, want %q", result.RoutingSource, tc.Expected["routingSource"])
+				}
+
+				gotWarnings := warningsAsJSONValue(t, result.Warnings)
+				if !reflect.DeepEqual(gotWarnings, tc.Expected["warnings"]) {
+					t.Errorf("Warnings = %#v, want %#v", gotWarnings, tc.Expected["warnings"])
+				}
+
+				if expectedError, ok := tc.Expected["destinationError"].(map[string]interface{}); ok {
+					if result.DestinationError == nil {
+						t.Errorf("DestinationError = nil, want %#v", expectedError)
+					} else {
+						if got, want := string(result.DestinationError.Code), optionalString(expectedError["code"]); got != want {
+							t.Errorf("DestinationError.Code = %q, want %q", got, want)
+						}
+						if got, want := result.DestinationError.Message, optionalString(expectedError["message"]); got != want {
+							t.Errorf("DestinationError.Message = %q, want %q", got, want)
+						}
+					}
+				} else if result.DestinationError != nil {
+					t.Errorf("DestinationError = %#v, want nil", result.DestinationError)
+				}
 
 			case "detect":
 				addr := tc.Input["address"].(string)

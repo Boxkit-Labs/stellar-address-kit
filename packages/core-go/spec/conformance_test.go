@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Boxkit-Labs/stellar-address-kit/packages/core-go/address"
 	"github.com/Boxkit-Labs/stellar-address-kit/packages/core-go/muxed"
+	"github.com/Boxkit-Labs/stellar-address-kit/packages/core-go/routing"
 )
 
 // Cross-platform conformance checks that sit on top of TestSpecVectors.
@@ -172,3 +174,118 @@ func TestSpecLargestUint64RoundTrips(t *testing.T) {
 	}
 }
 
+func TestSpecCanaryComesBackAsAnExactDecimalString(t *testing.T) {
+	fromMemo := routing.ExtractRouting(routing.RoutingInput{
+		Destination: validG,
+		MemoType:    "id",
+		MemoValue:   canary,
+	})
+	if fromMemo.RoutingID == nil || fromMemo.RoutingID.String() != canary {
+		t.Errorf("memo routing id = %v, want %s", fromMemo.RoutingID, canary)
+	}
+	if fromMemo.RoutingSource != "memo" {
+		t.Errorf("memo routing source = %q, want memo", fromMemo.RoutingSource)
+	}
+
+	address, err := muxed.EncodeMuxed(validG, canary)
+	if err != nil {
+		t.Fatalf("EncodeMuxed: %v", err)
+	}
+	fromMuxed := routing.ExtractRouting(routing.RoutingInput{
+		Destination: address,
+		MemoType:    "none",
+	})
+	if fromMuxed.RoutingID == nil || fromMuxed.RoutingID.String() != canary {
+		t.Errorf("muxed routing id = %v, want %s", fromMuxed.RoutingID, canary)
+	}
+	if fromMuxed.RoutingSource != "muxed" {
+		t.Errorf("muxed routing source = %q, want muxed", fromMuxed.RoutingSource)
+	}
+}
+
+func TestSpecRoutingVectorsHoldTheCanonicalizationInvariants(t *testing.T) {
+	_, cases := readVectors(t)
+	checked := 0
+	for i, c := range cases {
+		if c.Module != "extract_routing" {
+			continue
+		}
+		checked++
+		c := c
+		t.Run(vectorTestName(i, c.VectorCase), func(t *testing.T) {
+			destination, err := normalizeVectorDestination(
+				c.Input["destination"].(string),
+				c.Expected["routingId"],
+			)
+			if err != nil {
+				t.Fatalf("failed to normalize destination: %v", err)
+			}
+			result := routing.ExtractRouting(routing.RoutingInput{
+				Destination:   destination,
+				MemoType:      optionalString(c.Input["memoType"]),
+				MemoValue:     optionalString(c.Input["memoValue"]),
+				SourceAccount: optionalString(c.Input["sourceAccount"]),
+				MinSeverityLevel: address.WarningSeverity(
+					optionalString(c.Input["minSeverityLevel"])),
+			})
+
+			if base := result.DestinationBaseAccount; base != strings.ToUpper(base) {
+				t.Errorf("base account %q is not uppercase", base)
+			}
+			if result.RoutingID != nil {
+				if id := result.RoutingID.String(); !canonicalRoutingID.MatchString(id) {
+					t.Errorf("routing id %q is not a canonical decimal string", id)
+				}
+			}
+		})
+	}
+	if checked == 0 {
+		t.Fatal("no extract_routing vectors were checked")
+	}
+}
+
+func TestSpecLeadingZerosAreStrippedWithAWarning(t *testing.T) {
+	result := routing.ExtractRouting(routing.RoutingInput{
+		Destination: validG,
+		MemoType:    "id",
+		MemoValue:   "0007",
+	})
+	if result.RoutingID == nil || result.RoutingID.String() != "7" {
+		t.Fatalf("routing id = %v, want 7", result.RoutingID)
+	}
+	warned := false
+	for _, w := range result.Warnings {
+		if string(w.Code) == "NON_CANONICAL_ROUTING_ID" {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Errorf("warnings = %v, want NON_CANONICAL_ROUTING_ID", result.Warnings)
+	}
+}
+
+func TestSpecLoneZeroKeepsItsDigitWithoutAWarning(t *testing.T) {
+	result := routing.ExtractRouting(routing.RoutingInput{
+		Destination: validG,
+		MemoType:    "id",
+		MemoValue:   "0",
+	})
+	if result.RoutingID == nil || result.RoutingID.String() != "0" {
+		t.Fatalf("routing id = %v, want 0", result.RoutingID)
+	}
+	for _, w := range result.Warnings {
+		if string(w.Code) == "NON_CANONICAL_ROUTING_ID" {
+			t.Errorf("unexpected warning %v for a canonical zero", w)
+		}
+	}
+}
+
+func TestSpecLowercaseBaseAccountIsReturnedUppercase(t *testing.T) {
+	result := routing.ExtractRouting(routing.RoutingInput{
+		Destination: strings.ToLower(validG),
+		MemoType:    "none",
+	})
+	if result.DestinationBaseAccount != validG {
+		t.Errorf("base account = %q, want %q", result.DestinationBaseAccount, validG)
+	}
+}
