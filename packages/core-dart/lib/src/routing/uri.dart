@@ -110,7 +110,9 @@ UriRoutingResult extractRoutingFromURI(String uri) {
       try {
         final key = Uri.decodeComponent(rawKey);
         final value = Uri.decodeComponent(rawVal);
-        params.putIfAbsent(key, () => value);
+        if (!params.containsKey(key)) {
+          params[key] = value;
+        }
       } catch (_) {
         return _fail(
           UriErrorCode.invalidEncoding,
