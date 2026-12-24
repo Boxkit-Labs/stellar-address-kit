@@ -108,10 +108,9 @@ UriRoutingResult extractRoutingFromURI(String uri) {
       final rawKey = eq < 0 ? pair : pair.substring(0, eq);
       final rawVal = eq < 0 ? '' : pair.substring(eq + 1);
       try {
-        params.putIfAbsent(
-          Uri.decodeComponent(rawKey),
-          () => Uri.decodeComponent(rawVal),
-        );
+        final key = Uri.decodeComponent(rawKey);
+        final value = Uri.decodeComponent(rawVal);
+        params.putIfAbsent(key, () => value);
       } catch (_) {
         return _fail(
           UriErrorCode.invalidEncoding,
@@ -120,8 +119,8 @@ UriRoutingResult extractRoutingFromURI(String uri) {
       }
     }
 
-    final destination = params['destination']?.trim() ?? '';
-    if (destination.isEmpty) {
+    final destination = params['destination'] ?? '';
+    if (destination.trim().isEmpty) {
       return _fail(
         UriErrorCode.missingDestination,
         "Missing 'destination' parameter.",

@@ -72,6 +72,11 @@ bool _isHiddenOrNonPrintable(int rune) {
     return true;
   }
 
+  // Any non-ASCII code point (including unassigned code points such as
+  // U+0378) is stripped: Stellar StrKeys are pure ASCII and unassigned
+  // code points must never survive sanitization.
+  if (rune > 0x007E) return true;
+
   return false;
 }
 
@@ -135,22 +140,52 @@ RoutingResult extractRoutingSync(RoutingInput input) =>
 RoutingResult _extractRoutingAll(RoutingInput input) {
   final sanitized = _sanitizeDestination(input.destination);
   final destination = sanitized.value;
+  final sanitizationWarnings = sanitized.modified
+      ? <RoutingWarning>[RoutingWarning.sanitizedHiddenChars]
+      : <RoutingWarning>[];
+
   if (destination.isEmpty) {
-    throw const ExtractRoutingException(
-      'Invalid input: destination must be a non-empty string.',
+    return RoutingResult(
+      source: RoutingSource.none,
+      destinationError: DestinationError(
+        code: codes.ErrorCode.unknownPrefix,
+        message: 'Invalid input: destination must be a non-empty string.',
+      ),
+      warnings: sanitizationWarnings,
     );
   }
 
   final prefix = destination[0].toUpperCase();
-  if (prefix != 'G' && prefix != 'M') {
-    throw ExtractRoutingException(
-      'Invalid destination: expected a G or M address, got "$destination".',
+  if (prefix == 'C') {
+    return RoutingResult(
+      source: RoutingSource.none,
+      destinationError: DestinationError(
+        code: codes.WarningCode.invalidDestination,
+        message:
+            'Destination is a smart contract address, not a valid payment destination.',
+      ),
+      warnings: [
+        ...sanitizationWarnings,
+        RoutingWarning(
+          code: codes.WarningCode.invalidDestination,
+          severity: codes.WarningSeverity.error,
+          message: 'Destination is a smart contract address.',
+          context: codes.WarningContext(destinationKind: 'C'),
+        ),
+      ],
     );
   }
-
-  final sanitizationWarnings = sanitized.modified
-      ? <RoutingWarning>[RoutingWarning.sanitizedHiddenChars]
-      : <RoutingWarning>[];
+  if (prefix != 'G' && prefix != 'M') {
+    return RoutingResult(
+      source: RoutingSource.none,
+      destinationError: DestinationError(
+        code: codes.ErrorCode.unknownPrefix,
+        message:
+            'Invalid destination: expected a G or M address, got "$destination".',
+      ),
+      warnings: sanitizationWarnings,
+    );
+  }
 
   if (input.sourceAccount != null && input.sourceAccount!.isNotEmpty) {
     try {
