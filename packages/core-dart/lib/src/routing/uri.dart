@@ -101,28 +101,29 @@ UriRoutingResult extractRoutingFromURI(String uri) {
       );
     }
 
-    final params = <String, String>{};
+    final decodedPairs = <MapEntry<String, String>>[];
     for (final pair in query.split('&')) {
       if (pair.isEmpty) continue;
       final eq = pair.indexOf('=');
       final rawKey = eq < 0 ? pair : pair.substring(0, eq);
       final rawVal = eq < 0 ? '' : pair.substring(eq + 1);
-      String key;
-      String value;
       try {
-        // Always decode every occurrence (including duplicates) so malformed
+        // Decode every occurrence first, including duplicates, so malformed
         // percent-encoding is reported even when the key was already seen.
-        key = Uri.decodeComponent(rawKey);
-        value = Uri.decodeComponent(rawVal);
+        decodedPairs.add(MapEntry(
+          Uri.decodeComponent(rawKey),
+          Uri.decodeComponent(rawVal),
+        ));
       } catch (_) {
         return _fail(
           UriErrorCode.invalidEncoding,
           'Query contains invalid percent-encoding.',
         );
       }
-      if (!params.containsKey(key)) {
-        params[key] = value;
-      }
+    }
+    final params = <String, String>{};
+    for (final entry in decodedPairs) {
+      params.putIfAbsent(entry.key, () => entry.value);
     }
 
     // Keep the decoded destination intact (including surrounding whitespace)
@@ -161,18 +162,13 @@ UriRoutingResult extractRoutingFromURI(String uri) {
       }
     }
 
-    final RoutingResult result;
-    try {
-      result = extractRoutingSync(
-        RoutingInput(
-          destination: destination,
-          memoType: memoType,
-          memoValue: memoValue,
-        ),
-      );
-    } on ExtractRoutingException catch (e) {
-      return _fail(UriErrorCode.invalidUri, e.message);
-    }
+    final result = extractRoutingSync(
+      RoutingInput(
+        destination: destination,
+        memoType: memoType,
+        memoValue: memoValue,
+      ),
+    );
 
     return UriRoutingResult(
       result: result,
