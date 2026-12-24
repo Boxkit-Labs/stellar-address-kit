@@ -144,7 +144,9 @@ RoutingResult extractRoutingSync(RoutingInput input) {
         source: RoutingSource.none,
         destinationError: DestinationError(
           code: codes.WarningCode.invalidDestination,
-          message: 'Invalid destination: $e',
+          message: e is ExtractRoutingException
+              ? e.message
+              : 'Invalid destination.',
         ),
         warnings: const <RoutingWarning>[],
       ),

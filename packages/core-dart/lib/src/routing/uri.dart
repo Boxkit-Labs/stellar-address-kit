@@ -107,20 +107,26 @@ UriRoutingResult extractRoutingFromURI(String uri) {
       final eq = pair.indexOf('=');
       final rawKey = eq < 0 ? pair : pair.substring(0, eq);
       final rawVal = eq < 0 ? '' : pair.substring(eq + 1);
+      String key;
+      String value;
       try {
-        final key = Uri.decodeComponent(rawKey);
-        final value = Uri.decodeComponent(rawVal);
-        if (!params.containsKey(key)) {
-          params[key] = value;
-        }
+        // Always decode every occurrence (including duplicates) so malformed
+        // percent-encoding is reported even when the key was already seen.
+        key = Uri.decodeComponent(rawKey);
+        value = Uri.decodeComponent(rawVal);
       } catch (_) {
         return _fail(
           UriErrorCode.invalidEncoding,
           'Query contains invalid percent-encoding.',
         );
       }
+      if (!params.containsKey(key)) {
+        params[key] = value;
+      }
     }
 
+    // Keep the decoded destination intact (including surrounding whitespace)
+    // so extractRouting can sanitize it and emit SANITIZED_HIDDEN_CHARS.
     final destination = params['destination'] ?? '';
     if (destination.trim().isEmpty) {
       return _fail(
