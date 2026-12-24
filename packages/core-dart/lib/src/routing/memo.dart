@@ -5,7 +5,7 @@ class NormalizeResult {
   final String? normalized;
   final List<Warning> warnings;
 
-  NormalizeResult({this.normalized, required this.warnings});
+  NormalizeResult({this.normalized, this.warnings = const []});
 }
 
 final BigInt uint64Max = SafeRoutingId.uint64Max;

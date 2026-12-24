@@ -134,8 +134,53 @@ RoutingResult _withFilteredWarnings(RoutingResult r, String? minSeverityLevel) {
 ///
 /// Warnings below [RoutingInput.minSeverityLevel] are removed from the
 /// result; routing fields are never affected by the threshold.
-RoutingResult extractRoutingSync(RoutingInput input) =>
-    _withFilteredWarnings(_extractRoutingAll(input), input.minSeverityLevel);
+RoutingResult extractRoutingSync(RoutingInput input) {
+  RoutingResult base;
+  try {
+    base = _extractRoutingAll(input);
+  } catch (e) {
+    return _withFilteredWarnings(
+      RoutingResult(
+        source: RoutingSource.none,
+        destinationError: DestinationError(
+          code: codes.WarningCode.invalidDestination,
+          message: 'Invalid destination: $e',
+        ),
+        warnings: const <RoutingWarning>[],
+      ),
+      input.minSeverityLevel,
+    );
+  }
+
+  final hasMemo = input.memoType != 'none' &&
+      input.memoValue != null &&
+      input.memoValue!.isNotEmpty;
+  final needsConflictWarning = base.source == RoutingSource.muxed &&
+      hasMemo &&
+      !base.warnings.any(
+        (w) => w.code == codes.WarningCode.memoPresentWithMuxed,
+      );
+
+  final adjusted = needsConflictWarning
+      ? RoutingResult(
+          source: base.source,
+          id: base.id,
+          destinationBaseAccount: base.destinationBaseAccount,
+          destinationError: base.destinationError,
+          warnings: [
+            ...base.warnings,
+            RoutingWarning(
+              code: codes.WarningCode.memoPresentWithMuxed,
+              severity: codes.WarningSeverity.warn,
+              message:
+                  'Muxed address and routing memo were both present; the muxed ID takes precedence.',
+            ),
+          ],
+        )
+      : base;
+
+  return _withFilteredWarnings(adjusted, input.minSeverityLevel);
+}
 
 RoutingResult _extractRoutingAll(RoutingInput input) {
   final sanitized = _sanitizeDestination(input.destination);
