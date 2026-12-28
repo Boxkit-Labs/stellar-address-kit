@@ -1,13 +1,6 @@
-type ErrorCode = "INVALID_CHECKSUM" | "INVALID_LENGTH" | "INVALID_BASE32" | "REJECTED_SEED_KEY" | "REJECTED_PREAUTH" | "REJECTED_HASH_X" | "FEDERATION_ADDRESS_NOT_SUPPORTED" | "UNKNOWN_PREFIX";
-/**
- * Represents an error encountered during the parsing of a Stellar address.
- * Includes a machine-readable ErrorCode and the original input string.
- */
-declare class AddressParseError extends Error {
-    code: ErrorCode;
-    readonly input: string;
-    constructor(code: ErrorCode, input: string, message: string);
-}
+import { A as AddressKind, P as ParseResult, a as RoutingInput, R as RoutingResult, W as Warning, K as KnownMemoType, b as WarningCode, c as WarningSeverity } from './types-GKrOvKZ4.js';
+export { d as Address, e as AddressParseError, E as ErrorCode, f as RoutingSource, g as WARNING_SEVERITIES, r as routingIdAsBigInt } from './types-GKrOvKZ4.js';
+import { Transaction, FeeBumpTransaction } from '@stellar/stellar-sdk';
 
 /**
  * Identifies the Stellar address kind from a string input.
@@ -15,28 +8,6 @@ declare class AddressParseError extends Error {
  * Returns "invalid" if the input does not match a supported format.
  */
 declare function detect(address: string): "G" | "M" | "C" | "invalid";
-
-type AddressKind = "G" | "M" | "C";
-type Address = {
-    kind: "G";
-    address: string;
-} | {
-    kind: "M";
-    address: string;
-    baseG: string;
-    muxedId: bigint;
-} | {
-    kind: "C";
-    address: string;
-};
-type ParseResult = Address | {
-    kind: "invalid";
-    error: {
-        code: ErrorCode;
-        input: string;
-        message: string;
-    };
-};
 
 /**
   * This function first detects the address type using {@link detect}.
@@ -65,11 +36,12 @@ declare function validate(address: string, kind?: AddressKind): boolean;
  * mode is reported with its specific error code instead of being
  * misclassified as a generic checksum failure.
  *
+ * This function never throws. Any invalid input is returned as the
+ * `{ kind: "invalid", error }` variant of {@link ParseResult}.
+ *
  * @param address - The Stellar address string to parse.
- * @returns A {@link ParseResult} containing the parsed address components.
- * @throws {AddressParseError} With a specific code describing why validation
- * failed: REJECTED_SEED_KEY, FEDERATION_ADDRESS_NOT_SUPPORTED, UNKNOWN_PREFIX,
- * INVALID_LENGTH, INVALID_BASE32, or INVALID_CHECKSUM.
+ * @returns A {@link ParseResult} containing the parsed address components or
+ * a structured error.
  */
 declare function parse(address: string): ParseResult;
 
@@ -98,9 +70,32 @@ declare function decodeMuxed(mAddress: string): {
     id: bigint;
 };
 
-type KnownMemoType = "none" | "id" | "text" | "hash" | "return";
+declare class ExtractRoutingError extends Error {
+    constructor(message: string);
+}
+/**
+ * Extracts deposit routing information from a Stellar address and memo.
+ *
+ * This function never throws for arbitrary string input. Invalid
+ * destinations are reported through `destinationError` on the result.
+ *
+ * Routing Policy:
+ * 1. M-addresses: Routing ID is extracted from the address; any memo is ignored for routing.
+ * 2. G-addresses: Routing ID is extracted from MEMO_ID or numeric MEMO_TEXT if valid.
+ * 3. When allowHashRouting is enabled, a 32-byte hex MEMO_HASH or MEMO_RETURN
+ *    is used as the routing ID (normalized to lowercase).
+ *
+ * @param input - The destination address and optional memo components.
+ * @param config - Optional configuration for routing extraction.
+ * @returns A result containing the base account, routing ID, source, and any warnings.
+ */
+declare function extractRouting(input: RoutingInput, config?: {
+    allowHashRouting?: boolean;
+}): RoutingResult;
+
 type NormalizeResult = {
     normalized: string | null;
+    warnings: Warning[];
 };
 /**
  * Maximum UTF-8 byte length of a MEMO_TEXT value (Stellar protocol limit).
@@ -159,12 +154,30 @@ declare function validateMemo(value: string, type: KnownMemoType): MemoValidatio
 declare function normalizeMemoTextId(s: string): NormalizeResult;
 
 /**
+ * Canonical severity for every warning code. Identical tables live in
+ * core-go (`address.DefaultSeverity`) and core-dart (`WarningSeverity.forCode`).
+ */
+declare const WARNING_SEVERITY: Readonly<Record<WarningCode, WarningSeverity>>;
+/**
+ * Ranks a severity: info (0) < warn (1) < error (2). Unrecognised values rank
+ * as info so a filter never silently drops them.
+ */
+declare function severityRank(severity: string | undefined | null): number;
+/**
+ * Returns the warnings whose severity is at least `minSeverityLevel`, in their
+ * original order. An omitted or unrecognised threshold keeps every warning, so
+ * a typo in a strict configuration never hides a warning.
+ */
+declare function filterWarningsBySeverity<W extends Pick<Warning, "severity">>(warnings: readonly W[], minSeverityLevel?: WarningSeverity | string | null): W[];
+
+/**
  * SEP-0029 account data keys that flag a destination as requiring a memo.
  *
  * `config.memo_required` is the key defined by SEP-0029. `config.requiring_memo`
  * is a variant seen on some custodial accounts and is honoured as well.
  */
 declare const MEMO_REQUIRED_DATA_KEYS: readonly ["config.memo_required", "config.requiring_memo"];
+declare const MISSING_REQUIRED_MEMO_MESSAGE = "Destination account requires a memo (SEP-0029), but no routing ID was provided.";
 declare const DEFAULT_HORIZON_URL = "https://horizon.stellar.org";
 /** Minimal subset of the WHATWG `fetch` signature used for Horizon lookups. */
 type FetchLike = (url: string, init?: {
@@ -190,6 +203,15 @@ type MemoRequirementOptions = {
  * (Horizon, an indexer, a cache); {@link fetchMemoRequirement} is the default.
  */
 type MemoRequirementFetcher = (accountId: string) => Promise<boolean>;
+type ExtractRoutingAsyncOptions = MemoRequirementOptions & {
+    /** Forwarded to {@link extractRouting}. */
+    allowHashRouting?: boolean;
+    /**
+     * Custom requirement lookup. When provided, Horizon options are ignored and
+     * this function is called with the destination base account instead.
+     */
+    fetchMemoRequirement?: MemoRequirementFetcher;
+};
 declare class MemoRequirementLookupError extends Error {
     readonly status?: number;
     constructor(message: string, status?: number);
@@ -209,5 +231,137 @@ declare function isMemoRequiredFromAccountData(data: unknown): boolean;
  *   response, a network failure, a timeout, or an unreadable body.
  */
 declare function fetchMemoRequirement(accountId: string, options?: MemoRequirementOptions): Promise<boolean>;
+/**
+ * Runs {@link extractRouting} and then checks the destination's SEP-0029 memo
+ * requirement. When the account requires a memo but no routing ID was
+ * extracted, a `MISSING_REQUIRED_MEMO` warning with severity `error` is
+ * appended.
+ *
+ * The lookup is skipped when the synchronous result has no base account,
+ * already carries a routing ID (including every M-address), or reports a
+ * destination error. Lookup failures fail open: the synchronous result is
+ * returned unchanged, so a Horizon outage never breaks parsing.
+ *
+ * Invalid destinations are returned as structured `destinationError` results
+ * by {@link extractRouting}; they propagate unchanged through this async API.
+ */
+declare function extractRoutingAsync(input: RoutingInput, options?: ExtractRoutingAsyncOptions): Promise<RoutingResult>;
 
-export { type Address, type AddressKind, AddressParseError, DEFAULT_HORIZON_URL, type ErrorCode, type FetchLike, type KnownMemoType, MEMO_HASH_BYTES, MEMO_HASH_HEX_LENGTH, MEMO_REQUIRED_DATA_KEYS, MEMO_TEXT_MAX_BYTES, type MemoRequirementFetcher, MemoRequirementLookupError, type MemoRequirementOptions, type MemoValidationError, type MemoValidationErrorCode, type MemoValidationResult, type NormalizeResult, type ParseResult, decodeMuxed, detect, encodeMuxed, fetchMemoRequirement, isMemoRequiredFromAccountData, normalizeMemoTextId, parse, validate, validateMemo };
+/**
+ * SEP-0002 federation address resolution.
+ *
+ * Resolves a human-readable `name*domain.tld` address into a normalized
+ * {@link RoutingInput} by:
+ *   1. fetching `https://<domain>/.well-known/stellar.toml` (SEP-0001) and
+ *      reading its `FEDERATION_SERVER`,
+ *   2. querying `<FEDERATION_SERVER>?q=<address>&type=name`,
+ *   3. validating the returned `account_id` / `memo_type` / `memo`.
+ */
+type FederationErrorCode = "INVALID_FEDERATION_ADDRESS" | "STELLAR_TOML_FETCH_FAILED" | "FEDERATION_SERVER_NOT_FOUND" | "FEDERATION_LOOKUP_FAILED" | "INVALID_FEDERATION_RESPONSE";
+/**
+ * Error thrown by {@link resolveFederationAddress}. `code` is machine-readable.
+ */
+declare class FederationError extends Error {
+    code: FederationErrorCode;
+    readonly input: string;
+    constructor(code: FederationErrorCode, input: string, message: string);
+}
+/** The subset of the WHATWG `Response` used by the resolver. */
+type FederationFetchResponse = {
+    ok: boolean;
+    status: number;
+    headers?: {
+        get(name: string): string | null;
+    };
+    text(): Promise<string>;
+};
+/** The subset of the WHATWG `RequestInit` used by the resolver. */
+type FederationFetchInit = {
+    signal?: AbortSignal;
+    headers?: Record<string, string>;
+    redirect?: "error" | "follow" | "manual";
+};
+/** A `fetch`-compatible function. Inject one to mock or customize HTTP. */
+type FederationFetch = (url: string, init?: FederationFetchInit) => Promise<FederationFetchResponse>;
+type ResolveFederationOptions = {
+    /** Custom fetch implementation. Defaults to `globalThis.fetch`. */
+    fetchImpl?: FederationFetch;
+    /** Per-request timeout in milliseconds. Defaults to 10000. */
+    timeoutMs?: number;
+};
+type ParsedFederationAddress = {
+    name: string;
+    domain: string;
+};
+/**
+ * Parses and validates the syntax of a federation address (`name*domain.tld`).
+ *
+ * The name may not contain `*`, `>`, whitespace or control characters. The
+ * domain must be a plain DNS hostname (no scheme, port, path, userinfo or IP
+ * literal). The domain is lowercased; internationalized domains are converted
+ * to punycode.
+ *
+ * @throws {FederationError} `INVALID_FEDERATION_ADDRESS`
+ */
+declare function parseFederationAddress(address: string): ParsedFederationAddress;
+/**
+ * Resolves a SEP-0002 federation address (`user*domain.com`) into a
+ * {@link RoutingInput} ready to pass to `extractRouting`.
+ *
+ * @param address - The federation address to resolve.
+ * @param options - Optional `fetchImpl` and `timeoutMs`.
+ * @returns A `RoutingInput` with the resolved `destination`, the memo type
+ * (`"none"` when the server returns none) and memo value. `MEMO_HASH` values,
+ * which SEP-0002 transmits as base64, are returned as 64 hex characters.
+ * @throws {FederationError} with one of `INVALID_FEDERATION_ADDRESS`,
+ * `STELLAR_TOML_FETCH_FAILED`, `FEDERATION_SERVER_NOT_FOUND`,
+ * `FEDERATION_LOOKUP_FAILED` or `INVALID_FEDERATION_RESPONSE`.
+ */
+declare function resolveFederationAddress(address: string, options?: ResolveFederationOptions): Promise<RoutingInput>;
+
+/** Operation types that carry a payment destination. */
+type PaymentOperationType = "payment" | "pathPaymentStrictReceive" | "pathPaymentStrictSend";
+/** A Horizon transaction record (only the envelope is required). */
+type HorizonTransactionLike = {
+    envelope_xdr: string;
+};
+/**
+ * Any transaction shape accepted by {@link extractAllRoutingFromTx}:
+ * a decoded `Transaction` / `FeeBumpTransaction` from `@stellar/stellar-sdk`,
+ * a base64 TransactionEnvelope XDR string, or a Horizon transaction record.
+ */
+type TransactionInput = Transaction | FeeBumpTransaction | string | HorizonTransactionLike;
+type ExtractFromTxOptions = {
+    /** Network passphrase used to decode XDR input. Defaults to the public network. */
+    networkPassphrase?: string;
+    /** Forwarded to `extractRouting`. */
+    allowHashRouting?: boolean;
+    /** Forwarded to `extractRouting`. */
+    minSeverityLevel?: WarningSeverity;
+};
+type TxRoutingResult = {
+    /** Zero-based index of the operation in the transaction. */
+    operationIndex: number;
+    operationType: PaymentOperationType;
+    /** Canonical routing result for the operation destination and tx memo. */
+    routing: RoutingResult;
+};
+declare class ExtractFromTxError extends Error {
+    constructor(message: string);
+}
+/**
+ * Extracts routing results for every payment-like operation
+ * (`payment`, `pathPaymentStrictReceive`, `pathPaymentStrictSend`) in a
+ * transaction, in operation order. Non-payment operations are ignored.
+ * Fee-bump transactions are unwrapped to their inner transaction. The
+ * transaction memo applies to every operation, and an operation-level source
+ * account overrides the transaction source.
+ */
+declare function extractAllRoutingFromTx(tx: TransactionInput, options?: ExtractFromTxOptions): TxRoutingResult[];
+/**
+ * Extracts the routing result for the first payment-like operation in a
+ * transaction. Returns `null` when the transaction has no payment operation.
+ */
+declare function extractRoutingFromTx(tx: TransactionInput, options?: ExtractFromTxOptions): TxRoutingResult | null;
+
+export { AddressKind, DEFAULT_HORIZON_URL, ExtractFromTxError, type ExtractFromTxOptions, type ExtractRoutingAsyncOptions, ExtractRoutingError, FederationError, type FederationErrorCode, type FederationFetch, type FederationFetchInit, type FederationFetchResponse, type FetchLike, type HorizonTransactionLike, KnownMemoType, MEMO_HASH_BYTES, MEMO_HASH_HEX_LENGTH, MEMO_REQUIRED_DATA_KEYS, MEMO_TEXT_MAX_BYTES, MISSING_REQUIRED_MEMO_MESSAGE, type MemoRequirementFetcher, MemoRequirementLookupError, type MemoRequirementOptions, type MemoValidationError, type MemoValidationErrorCode, type MemoValidationResult, type NormalizeResult, ParseResult, type ParsedFederationAddress, type PaymentOperationType, type ResolveFederationOptions, RoutingInput, RoutingResult, type TransactionInput, type TxRoutingResult, WARNING_SEVERITY, Warning, WarningCode, WarningSeverity, decodeMuxed, detect, encodeMuxed, extractAllRoutingFromTx, extractRouting, extractRoutingAsync, extractRoutingFromTx, fetchMemoRequirement, filterWarningsBySeverity, isMemoRequiredFromAccountData, normalizeMemoTextId, parse, parseFederationAddress, resolveFederationAddress, severityRank, validate, validateMemo };

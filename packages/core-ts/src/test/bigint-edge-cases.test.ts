@@ -28,6 +28,7 @@ describe("BigInt boundary edge-case tests", () => {
   it("keeps literal parity for 2^53 + 1 (Number-unsafe canary)", () => {
     const canary = (1n << 53n) + 1n;
     const decoded = decodeMuxed(encodeMuxed(G_ADDRESS, canary));
+    // eslint-disable-next-line no-restricted-syntax
     const truncated = BigInt(Number(canary));
 
     expect(decoded.id).toBe(canary);

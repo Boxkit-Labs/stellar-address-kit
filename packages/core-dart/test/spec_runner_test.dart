@@ -82,7 +82,50 @@ void main() {
             break;
 
           case 'extract_routing':
-            // extractRouting was removed; skip routing vectors here.
+            final destination = normalizeVectorDestination(
+              input['destination'].toString(),
+              expected['routingId'],
+            );
+
+            final routingInput = RoutingInput(
+              destination: destination,
+              memoType: input['memoType'].toString(),
+              memoValue: input['memoValue']?.toString(),
+              sourceAccount: input['sourceAccount']?.toString(),
+              minSeverityLevel: input['minSeverityLevel']?.toString(),
+            );
+
+            final result = await extractRouting(routingInput);
+
+            expect(result.destinationBaseAccount,
+                normalizeExpectedBaseAccount(expected['destinationBaseAccount']));
+
+            if (expected['routingId'] != null) {
+              expect(result.id, BigInt.parse(expected['routingId'].toString()));
+            } else {
+              expect(result.id, isNull);
+            }
+
+            expect(result.source.name, expected['routingSource']);
+
+            if (expected.containsKey('warnings')) {
+              final List<dynamic> expectedWarnings =
+                  expected['warnings'] as List<dynamic>;
+              // Full structural comparison (code, severity, message,
+              // normalization, context) for parity with core-ts and core-go.
+              expect(
+                result.warnings.map((w) => w.toJson()).toList(),
+                expectedWarnings,
+              );
+            }
+
+            if (expected.containsKey('destinationError')) {
+              final eE = expected['destinationError'] as Map<String, dynamic>;
+              expect(result.destinationError?.code, eE['code']);
+              expect(result.destinationError?.message, eE['message']);
+            } else {
+              expect(result.destinationError, isNull);
+            }
             break;
 
           default:
