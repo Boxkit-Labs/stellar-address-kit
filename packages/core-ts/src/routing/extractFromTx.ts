@@ -1,171 +1,166 @@
-import {
-  FeeBumpTransaction,
-  Networks,
-  Transaction,
-  TransactionBuilder,
-} from "@stellar/stellar-sdk";
-import { extractRouting } from "./extract";
-import { RoutingResult } from "./types";
-import { WarningSeverity } from "../address/types";
+import { FeeBumpTransaction, TransactionBuilder } from "@stellar/stellar-sdk";
+import { extractRouting, type RoutingInput, type RoutingResult, type SeverityLevel } from "./extract";
 
-/** Operation types that carry a payment destination. */
-export type PaymentOperationType =
-  | "payment"
-  | "pathPaymentStrictReceive"
-  | "pathPaymentStrictSend";
+export interface TxRoutingResult {
+  operationIndex: number;
+  operationType: string;
+  routing: RoutingResult;
+}
 
-const PAYMENT_OPERATION_TYPES: ReadonlySet<string> = new Set<PaymentOperationType>([
+export interface ExtractAllRoutingFromTxOptions {
+  allowHashRouting?: boolean;
+  minSeverityLevel?: SeverityLevel;
+  networkPassphrase?: string;
+}
+
+type HorizonLikeOperation = {
+  type?: string;
+  type_i?: number;
+  destination?: string;
+  to?: string;
+  [key: string]: unknown;
+};
+
+type HorizonLikeTransaction = {
+  memo_type?: string;
+  memo?: string | null;
+  operations?: HorizonLikeOperation[];
+  envelope_xdr?: string;
+  envelopeXdr?: string;
+  [key: string]: unknown;
+};
+
+const PAYMENT_OP_TYPES = new Set([
   "payment",
   "pathPaymentStrictReceive",
+  "path_payment_strict_receive",
   "pathPaymentStrictSend",
+  "path_payment_strict_send",
 ]);
 
-/** A Horizon transaction record (only the envelope is required). */
-export type HorizonTransactionLike = { envelope_xdr: string };
-
-/**
- * Any transaction shape accepted by {@link extractAllRoutingFromTx}:
- * a decoded `Transaction` / `FeeBumpTransaction` from `@stellar/stellar-sdk`,
- * a base64 TransactionEnvelope XDR string, or a Horizon transaction record.
- */
-export type TransactionInput =
-  | Transaction
-  | FeeBumpTransaction
-  | string
-  | HorizonTransactionLike;
-
-export type ExtractFromTxOptions = {
-  /** Network passphrase used to decode XDR input. Defaults to the public network. */
-  networkPassphrase?: string;
-  /** Forwarded to `extractRouting`. */
-  allowHashRouting?: boolean;
-  /** Forwarded to `extractRouting`. */
-  minSeverityLevel?: WarningSeverity;
-};
-
-export type TxRoutingResult = {
-  /** Zero-based index of the operation in the transaction. */
-  operationIndex: number;
-  operationType: PaymentOperationType;
-  /** Canonical routing result for the operation destination and tx memo. */
-  routing: RoutingResult;
-};
-
-export class ExtractFromTxError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ExtractFromTxError";
-    Object.setPrototypeOf(this, ExtractFromTxError.prototype);
-  }
-}
-
-function toTransaction(
-  tx: TransactionInput,
-  networkPassphrase: string
-): Transaction {
-  let decoded: Transaction | FeeBumpTransaction;
-  if (tx instanceof Transaction || tx instanceof FeeBumpTransaction) {
-    decoded = tx;
-  } else {
-    const xdr =
-      typeof tx === "string"
-        ? tx
-        : tx && typeof tx === "object" && typeof tx.envelope_xdr === "string"
-          ? tx.envelope_xdr
-          : null;
-    if (xdr === null) {
-      throw new ExtractFromTxError(
-        "Unsupported transaction input: expected a Transaction, FeeBumpTransaction, XDR string, or Horizon record."
-      );
-    }
-    try {
-      decoded = TransactionBuilder.fromXDR(xdr.trim(), networkPassphrase);
-    } catch (error) {
-      throw new ExtractFromTxError(
-        `Invalid transaction XDR: ${(error as Error).message}`
-      );
-    }
-  }
-  return decoded instanceof FeeBumpTransaction ? decoded.innerTransaction : decoded;
-}
-
-const utf8Decoder = new TextDecoder("utf-8");
-
-function bytesToHex(bytes: Uint8Array): string {
-  let hex = "";
-  for (let i = 0; i < bytes.length; i++) {
-    hex += bytes[i].toString(16).padStart(2, "0");
-  }
-  return hex;
-}
-
-function memoFields(tx: Transaction): { memoType: string; memoValue: string | null } {
-  const memo = tx.memo;
-  const value = memo.value as unknown;
-  switch (memo.type) {
-    case "id":
-      return { memoType: "id", memoValue: String(value) };
-    case "text":
-      return {
-        memoType: "text",
-        memoValue:
-          typeof value === "string" ? value : utf8Decoder.decode(value as Uint8Array),
-      };
-    case "hash":
-    case "return":
-      return {
-        memoType: memo.type,
-        memoValue: bytesToHex(value as Uint8Array),
-      };
+function normalizeOpType(type: string): string {
+  switch (type) {
+    case "path_payment_strict_receive":
+      return "pathPaymentStrictReceive";
+    case "path_payment_strict_send":
+      return "pathPaymentStrictSend";
     default:
-      return { memoType: "none", memoValue: null };
+      return type;
   }
 }
 
-/**
- * Extracts routing results for every payment-like operation
- * (`payment`, `pathPaymentStrictReceive`, `pathPaymentStrictSend`) in a
- * transaction, in operation order. Non-payment operations are ignored.
- * Fee-bump transactions are unwrapped to their inner transaction. The
- * transaction memo applies to every operation, and an operation-level source
- * account overrides the transaction source.
- */
-export function extractAllRoutingFromTx(
-  tx: TransactionInput,
-  options: ExtractFromTxOptions = {}
-): TxRoutingResult[] {
-  const transaction = toTransaction(tx, options.networkPassphrase ?? Networks.PUBLIC);
-  const { memoType, memoValue } = memoFields(transaction);
+function routingFrom(
+  destination: string,
+  memoType: string | undefined,
+  memoValue: string | null | undefined,
+  options?: ExtractAllRoutingFromTxOptions,
+): RoutingResult {
+  const input: RoutingInput = {
+    destination,
+    memoType: memoType ?? "none",
+    memoValue: memoValue ?? undefined,
+    allowHashRouting: options?.allowHashRouting,
+    minSeverityLevel: options?.minSeverityLevel,
+  };
+  return extractRouting(input);
+}
 
-  const results: TxRoutingResult[] = [];
-  transaction.operations.forEach((op, index) => {
-    if (!PAYMENT_OPERATION_TYPES.has(op.type)) return;
-    const destination = (op as { destination: string }).destination;
-    results.push({
-      operationIndex: index,
-      operationType: op.type as PaymentOperationType,
-      routing: extractRouting(
-        {
-          destination,
-          memoType,
-          memoValue,
-          sourceAccount: op.source ?? transaction.source ?? null,
-          minSeverityLevel: options.minSeverityLevel,
-        },
-        { allowHashRouting: options.allowHashRouting }
-      ),
+function extractFromHorizonRecord(
+  tx: HorizonLikeTransaction,
+  options?: ExtractAllRoutingFromTxOptions,
+): TxRoutingResult[] {
+  const memoType = tx.memo_type;
+  const memoValue = tx.memo ?? undefined;
+  const operations = Array.isArray(tx.operations) ? tx.operations : [];
+  const out: TxRoutingResult[] = [];
+
+  operations.forEach((op, operationIndex) => {
+    const rawType = String(op.type ?? "");
+    if (!PAYMENT_OP_TYPES.has(rawType)) return;
+    const destination = String(op.destination ?? op.to ?? "");
+    out.push({
+      operationIndex,
+      operationType: normalizeOpType(rawType),
+      routing: routingFrom(destination, memoType, memoValue, options),
     });
   });
-  return results;
+
+  return out;
 }
 
-/**
- * Extracts the routing result for the first payment-like operation in a
- * transaction. Returns `null` when the transaction has no payment operation.
- */
-export function extractRoutingFromTx(
-  tx: TransactionInput,
-  options: ExtractFromTxOptions = {}
-): TxRoutingResult | null {
-  return extractAllRoutingFromTx(tx, options)[0] ?? null;
+function memoFromXdr(tx: any): { memoType: string; memoValue?: string } {
+  const memo = tx.memo;
+  if (!memo || typeof memo.type !== "string") return { memoType: "none" };
+  switch (memo.type) {
+    case "id":
+      return { memoType: "id", memoValue: String(memo.value) };
+    case "text":
+      return { memoType: "text", memoValue: String(memo.value) };
+    case "hash":
+      return {
+        memoType: "hash",
+        memoValue: Buffer.from(memo.value as Uint8Array).toString("hex"),
+      };
+    case "return":
+      return {
+        memoType: "return",
+        memoValue: Buffer.from(memo.value as Uint8Array).toString("hex"),
+      };
+    default:
+      return { memoType: "none" };
+  }
+}
+
+function opTypeAndDestination(op: any): { type: string; destination: string } | null {
+  const type = String(op?.type ?? "");
+  if (type === "payment") {
+    return { type, destination: String(op.destination ?? "") };
+  }
+  if (type === "pathPaymentStrictReceive") {
+    return { type, destination: String(op.destination ?? "") };
+  }
+  if (type === "pathPaymentStrictSend") {
+    return { type, destination: String(op.destination ?? "") };
+  }
+  return null;
+}
+
+export function extractAllRoutingFromTx(
+  input: string | HorizonLikeTransaction,
+  options?: ExtractAllRoutingFromTxOptions,
+): TxRoutingResult[] {
+  if (typeof input === "string") {
+    try {
+      const parsed = TransactionBuilder.fromXDR(
+        input,
+        options?.networkPassphrase ?? "Public Global Stellar Network ; September 2015",
+      );
+      const tx = parsed instanceof FeeBumpTransaction ? parsed.innerTransaction : (parsed as any);
+      const memo = memoFromXdr(tx);
+      const operations = Array.isArray(tx.operations) ? tx.operations : [];
+      const out: TxRoutingResult[] = [];
+      operations.forEach((op: any, operationIndex: number) => {
+        const info = opTypeAndDestination(op);
+        if (!info) return;
+        out.push({
+          operationIndex,
+          operationType: info.type,
+          routing: routingFrom(info.destination, memo.memoType, memo.memoValue, options),
+        });
+      });
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  // Horizon record may include envelope_xdr; prefer operations if present.
+  if (Array.isArray(input.operations)) {
+    return extractFromHorizonRecord(input, options);
+  }
+  const xdr = input.envelope_xdr ?? input.envelopeXdr;
+  if (typeof xdr === "string" && xdr.trim()) {
+    return extractAllRoutingFromTx(xdr, options);
+  }
+  return extractFromHorizonRecord(input, options);
 }

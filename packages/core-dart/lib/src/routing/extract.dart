@@ -1,300 +1,218 @@
-import '../address/codes.dart' as codes;
-import '../address/parse.dart';
+import '../address/detect.dart';
 import '../muxed/decode.dart';
-import 'routing_result.dart';
-import 'memo.dart';
-import 'safe_routing_id.dart';
 
-final RegExp _digitsOnly = RegExp(r'^\d+$');
+enum RoutingSource { muxed, memo, none }
 
-final class _SanitizedDestination {
-  final String value;
-  final bool modified;
+enum SeverityLevel { info, warn, error }
 
-  const _SanitizedDestination(this.value, this.modified);
+class RoutingWarning {
+  final String code;
+  final SeverityLevel severity;
+  final String message;
+  final Map<String, String>? context;
+  final ({String original, String normalized})? normalization;
+
+  const RoutingWarning({
+    required this.code,
+    required this.severity,
+    required this.message,
+    this.context,
+    this.normalization,
+  });
 }
 
-/// Removes Unicode control/format/private-use/noncharacter code points and
-/// default-ignorable characters (zero-width spaces, bidi controls, variation
-/// selectors, byte-order marks, and similar), then trims surrounding Unicode
-/// whitespace. Printable characters inside the address are deliberately kept
-/// so malformed StrKeys still fail validation.
-_SanitizedDestination _sanitizeDestination(String destination) {
-  final buffer = StringBuffer();
-  for (final rune in destination.runes) {
-    if (!_isHiddenOrNonPrintable(rune)) {
-      buffer.writeCharCode(rune);
-    }
-  }
+class RoutingInput {
+  final String? destination;
+  final String? address;
+  final String? memoType;
+  final Object? memoValue;
+  final bool allowHashRouting;
+  final SeverityLevel minSeverityLevel;
 
-  final sanitized = buffer.toString().trim();
-  return _SanitizedDestination(sanitized, sanitized != destination);
+  const RoutingInput({
+    this.destination,
+    this.address,
+    this.memoType,
+    this.memoValue,
+    this.allowHashRouting = false,
+    this.minSeverityLevel = SeverityLevel.info,
+  });
 }
 
-bool _isHiddenOrNonPrintable(int rune) {
-  // C0/C1 controls, including NUL, tabs, CR, and LF.
-  if (rune <= 0x001F || (rune >= 0x007F && rune <= 0x009F)) return true;
+class RoutingResult {
+  final String? destinationBaseAccount;
+  final String? routingId;
+  final RoutingSource routingSource;
+  final List<RoutingWarning> warnings;
 
-  // Unicode format controls and default-ignorable code points.
-  if (rune == 0x00AD ||
-      rune == 0x034F ||
-      (rune >= 0x0600 && rune <= 0x0605) ||
-      rune == 0x061C ||
-      rune == 0x06DD ||
-      rune == 0x070F ||
-      (rune >= 0x0890 && rune <= 0x0891) ||
-      rune == 0x08E2 ||
-      (rune >= 0x115F && rune <= 0x1160) ||
-      (rune >= 0x17B4 && rune <= 0x17B5) ||
-      (rune >= 0x180B && rune <= 0x180F) ||
-      (rune >= 0x200B && rune <= 0x200F) ||
-      (rune >= 0x2028 && rune <= 0x202E) ||
-      (rune >= 0x2060 && rune <= 0x206F) ||
-      rune == 0x3164 ||
-      (rune >= 0xFE00 && rune <= 0xFE0F) ||
-      rune == 0xFEFF ||
-      rune == 0xFFA0 ||
-      (rune >= 0xFFF0 && rune <= 0xFFFB) ||
-      rune == 0x110BD ||
-      rune == 0x110CD ||
-      (rune >= 0x13430 && rune <= 0x1345F) ||
-      (rune >= 0x1BCA0 && rune <= 0x1BCA3) ||
-      (rune >= 0x1D173 && rune <= 0x1D17A) ||
-      (rune >= 0xE0000 && rune <= 0xE0FFF)) {
-    return true;
-  }
-
-  // Private-use and noncharacter code points are not printable user input.
-  if ((rune >= 0xE000 && rune <= 0xF8FF) ||
-      (rune >= 0xF0000 && rune <= 0xFFFFD) ||
-      (rune >= 0x100000 && rune <= 0x10FFFD) ||
-      (rune >= 0xFDD0 && rune <= 0xFDEF) ||
-      (rune & 0xFFFF) == 0xFFFE ||
-      (rune & 0xFFFF) == 0xFFFF) {
-    return true;
-  }
-
-  return false;
+  const RoutingResult({
+    required this.destinationBaseAccount,
+    required this.routingId,
+    required this.routingSource,
+    required this.warnings,
+  });
 }
 
-RoutingWarning _fromAddressWarning(codes.Warning w) => RoutingWarning(
-      code: w.code,
-      severity: w.severity,
-      message: w.message,
-      normalization: w.normalization,
-      context: w.context,
-    );
+final _hidden = RegExp(
+  r'[\s\x00-\x1F\x7F-\x9F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2066-\u2069\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFF8]',
+);
 
-RoutingWarning _unsupportedMemoType(String memoType) {
-  if (memoType == 'hash' || memoType == 'return') {
-    return RoutingWarning(
-      code: codes.WarningCode.unsupportedMemoType,
-      severity: codes.WarningSeverity.warn,
-      message: 'Memo type $memoType is not supported for routing.',
-      context: codes.WarningContext(memoType: memoType),
-    );
+int _rank(SeverityLevel s) {
+  switch (s) {
+    case SeverityLevel.info:
+      return 0;
+    case SeverityLevel.warn:
+      return 1;
+    case SeverityLevel.error:
+      return 2;
   }
-  return RoutingWarning(
-    code: codes.WarningCode.unsupportedMemoType,
-    severity: codes.WarningSeverity.warn,
-    message: 'Unrecognized memo type: $memoType',
-    context: const codes.WarningContext(memoType: 'unknown'),
-  );
 }
 
-RoutingResult _withFilteredWarnings(RoutingResult r, String? minSeverityLevel) {
-  final filtered = filterWarningsBySeverity(r.warnings, minSeverityLevel);
-  if (filtered.length == r.warnings.length) return r;
-  return RoutingResult(
-    source: r.source,
-    id: r.id,
-    destinationBaseAccount: r.destinationBaseAccount,
-    destinationError: r.destinationError,
-    warnings: filtered,
-  );
+List<RoutingWarning> _filter(List<RoutingWarning> warnings, SeverityLevel min) {
+  final r = _rank(min);
+  return warnings.where((w) => _rank(w.severity) >= r).toList();
 }
 
-/// Extracts deposit routing information from a Stellar payment input.
-/// Following the standard priority policy, M-address identifiers take
-/// precedence over any provided memo.
-///
-/// This function never throws for arbitrary string input. Invalid
-/// destinations are reported through [RoutingResult.destinationError].
-///
-/// Web safety: routing IDs are resolved through [SafeRoutingId], which
-/// parses the canonical decimal **string** exactly and never converts
-/// through `int`/JS `Number`. Combined with the `BigInt`-backed
-/// [RoutingResult.id], [RoutingResult.idString], and
-/// [RoutingResult.safeId] accessors, MEMO_IDs and muxed IDs up to the
-/// uint64 ceiling survive Flutter Web without truncation.
-///
-/// This is the synchronous variant for pure string parsing.
-/// For future compatibility with async network checks (Federation, SEP-0029),
-/// use [extractRouting] instead.
-///
-/// Warnings below [RoutingInput.minSeverityLevel] are removed from the
-/// result; routing fields are never affected by the threshold.
-RoutingResult extractRoutingSync(RoutingInput input) =>
-    _withFilteredWarnings(_extractRoutingAll(input), input.minSeverityLevel);
-
-RoutingResult _extractRoutingAll(RoutingInput input) {
-  final sanitized = _sanitizeDestination(input.destination);
-  final destination = sanitized.value;
-
-  final sanitizationWarnings = sanitized.modified
-      ? <RoutingWarning>[RoutingWarning.sanitizedHiddenChars]
-      : <RoutingWarning>[];
-
-  if (input.sourceAccount != null && input.sourceAccount!.isNotEmpty) {
-    try {
-      final source = parse(input.sourceAccount!);
-      if (source.kind == codes.AddressKind.c) {
-        return RoutingResult(
-          source: RoutingSource.none,
-          warnings: [...sanitizationWarnings, RoutingWarning.contractSender],
-        );
-      }
-    } catch (_) {
-      // Ignore source account parsing errors for routing extraction
-    }
+String? _normalizeNumericId(String raw, List<RoutingWarning> warnings) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty || !RegExp(r'^[0-9]+$').hasMatch(trimmed)) return null;
+  final normalized = trimmed.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+  if (normalized != trimmed) {
+    warnings.add(RoutingWarning(
+      code: 'NON_CANONICAL_ROUTING_ID',
+      severity: SeverityLevel.warn,
+      message: 'Memo routing ID had leading zeros. Normalized to canonical decimal.',
+      normalization: (original: trimmed, normalized: normalized),
+    ));
   }
-
-  final parsed = parse(destination);
-
-  if (parsed.kind == null) {
-    return RoutingResult(
-      source: RoutingSource.none,
-      warnings: sanitizationWarnings,
-      destinationError: parsed.error != null
-          ? DestinationError(
-              code: parsed.error!.code,
-              message: parsed.error!.message,
-            )
-          : null,
-    );
-  }
-
-  final warnings = <RoutingWarning>[...sanitizationWarnings];
-  for (final w in parsed.warnings) {
-    warnings.add(_fromAddressWarning(w));
-  }
-
-  if (parsed.kind == codes.AddressKind.c) {
-    warnings.add(RoutingWarning.invalidDestination);
-    return RoutingResult(
-      source: RoutingSource.none,
-      warnings: warnings,
-    );
-  }
-
-  if (parsed.kind == codes.AddressKind.m) {
-    final decoded = MuxedDecoder.decodeMuxedString(parsed.address);
-    final baseG = decoded.baseG;
-    final muxedId = decoded.id;
-
-    final memoValue = input.memoValue ?? '';
-    if (input.memoType == 'id' ||
-        (input.memoType == 'text' &&
-            memoValue.isNotEmpty &&
-            _digitsOnly.hasMatch(memoValue))) {
-      warnings.add(RoutingWarning.memoPresentWithMuxed);
-    } else if (input.memoType != 'none') {
-      warnings.add(RoutingWarning.memoIgnored);
-    }
-
-    return RoutingResult(
-      destinationBaseAccount: baseG,
-      id: muxedId,
-      source: RoutingSource.muxed,
-      warnings: warnings,
-    );
-  }
-
-  BigInt? routingId;
-  RoutingSource routingSource = RoutingSource.none;
-
-  if (input.memoType == 'id') {
-    final norm = normalizeMemoId(input.memoValue ?? '');
-    if (norm.normalized != null) {
-      routingId = SafeRoutingId.tryParse(norm.normalized!)?.toBigInt;
-      routingSource = RoutingSource.memo;
-    } else {
-      warnings.add(
-        const RoutingWarning(
-          code: codes.WarningCode.memoIdInvalidFormat,
-          severity: 'warn',
-          message: 'MEMO_ID was empty, non-numeric, or exceeded uint64 max.',
-        ),
-      );
-    }
-    for (final w in norm.warnings) {
-      warnings.add(_fromAddressWarning(w));
-    }
-  } else if (input.memoType == 'text' && input.memoValue != null) {
-    final norm = normalizeMemoTextId(input.memoValue!);
-    if (norm.normalized != null) {
-      routingId = SafeRoutingId.tryParse(norm.normalized!)?.toBigInt;
-      routingSource = RoutingSource.memo;
-    } else {
-      warnings.add(
-        const RoutingWarning(
-          code: codes.WarningCode.memoTextUnroutable,
-          severity: 'warn',
-          message: 'MEMO_TEXT was not a valid numeric uint64.',
-        ),
-      );
-    }
-    for (final w in norm.warnings) {
-      warnings.add(_fromAddressWarning(w));
-    }
-  } else if (input.memoType != 'none') {
-    warnings.add(_unsupportedMemoType(input.memoType));
-  }
-
-  return RoutingResult(
-    destinationBaseAccount: parsed.address,
-    id: routingId,
-    source: routingSource,
-    warnings: warnings,
-  );
-}
-
-/// Extracts deposit routing information with support for future
-/// async network checks (Federation, SEP-0029).
-///
-/// Currently delegates to [extractRoutingSync]; when async capabilities
-/// are added this function will perform the additional checks.
-typedef MemoRequirementFetcher = Future<bool> Function(String baseAccount);
-
-/// Performs routing extraction and optionally checks a destination's SEP-0029
-/// memo requirement. Fetch failures fail open to preserve parser behavior.
-Future<RoutingResult> extractRouting(
-  RoutingInput input, {
-  MemoRequirementFetcher? fetchMemoRequirement,
-}) async {
-  final result = _extractRoutingAll(input);
-  if (fetchMemoRequirement == null ||
-      result.destinationBaseAccount == null ||
-      result.id != null ||
-      result.destinationError != null) {
-    return _withFilteredWarnings(result, input.minSeverityLevel);
-  }
-
+  // uint64 range check
   try {
-    if (await fetchMemoRequirement(result.destinationBaseAccount!)) {
-      return _withFilteredWarnings(
-        RoutingResult(
-          source: result.source,
-          id: result.id,
-          destinationBaseAccount: result.destinationBaseAccount,
-          destinationError: result.destinationError,
-          warnings: [...result.warnings, RoutingWarning.missingRequiredMemo],
-        ),
-        input.minSeverityLevel,
-      );
-    }
+    final v = BigInt.parse(normalized);
+    if (v < BigInt.zero || v > BigInt.parse('18446744073709551615')) return null;
   } catch (_) {
-    // Network/configuration failures must not change the synchronous result.
+    return null;
   }
-  return _withFilteredWarnings(result, input.minSeverityLevel);
+  return normalized;
+}
+
+bool _isHex32(String v) => RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(v);
+
+String _memoTypeName(String? v) => (v ?? 'none').toLowerCase();
+
+RoutingResult extractRouting(RoutingInput input) {
+  final warnings = <RoutingWarning>[];
+  final rawDestination = (input.destination ?? input.address ?? '').toString();
+  final sanitized = rawDestination.replaceAll(_hidden, '').trim();
+  if (sanitized != rawDestination) {
+    warnings.add(const RoutingWarning(
+      code: 'SANITIZED_HIDDEN_CHARS',
+      severity: SeverityLevel.info,
+      message: 'Destination was sanitized by removing hidden characters and surrounding whitespace.',
+    ));
+  }
+  final dest = sanitized.toUpperCase();
+  RoutingResult result(String? base, String? routingId, RoutingSource source, [List<RoutingWarning> extra = const []]) {
+    return RoutingResult(
+      destinationBaseAccount: base,
+      routingId: routingId,
+      routingSource: source,
+      warnings: _filter([...warnings, ...extra], input.minSeverityLevel),
+    );
+  }
+
+  if (dest.isEmpty) {
+    return result(null, null, RoutingSource.none, const [
+      RoutingWarning(code: 'INVALID_DESTINATION', severity: SeverityLevel.error, message: 'Destination is required'),
+    ]);
+  }
+  if (dest.startsWith('C')) {
+    return result(null, null, RoutingSource.none, [
+      const RoutingWarning(code: 'INVALID_DESTINATION', severity: SeverityLevel.error, message: 'C address is not a valid destination', context: {'destinationKind': 'C'}),
+    ]);
+  }
+  if (dest != sanitized) {
+    warnings.add(RoutingWarning(
+      code: 'NON_CANONICAL_ADDRESS',
+      severity: SeverityLevel.warn,
+      message: 'Address normalized to uppercase',
+      normalization: (original: sanitized, normalized: dest),
+    ));
+  }
+
+  String? base;
+  String? routingId;
+  var source = RoutingSource.none;
+
+  if (dest.startsWith('M')) {
+    try {
+      final decoded = MuxedDecoder.decodeMuxedString(dest);
+      base = decoded.baseG;
+      routingId = decoded.id.toString();
+      source = RoutingSource.muxed;
+    } catch (_) {
+      return result(null, null, RoutingSource.none, const [
+        RoutingWarning(code: 'INVALID_DESTINATION', severity: SeverityLevel.error, message: 'Invalid M address'),
+      ]);
+    }
+  } else if (dest.startsWith('G')) {
+    final kind = detect(dest);
+    if (kind == null) {
+      return result(null, null, RoutingSource.none, const [
+        RoutingWarning(code: 'INVALID_DESTINATION', severity: SeverityLevel.error, message: 'Invalid G address'),
+      ]);
+    }
+    base = dest;
+  } else {
+    return result(null, null, RoutingSource.none, const [
+      RoutingWarning(code: 'INVALID_DESTINATION', severity: SeverityLevel.error, message: 'Invalid destination address'),
+    ]);
+  }
+
+  if (source == RoutingSource.muxed) {
+    return result(base, routingId, source);
+  }
+
+  final memoType = _memoTypeName(input.memoType);
+  final memoValue = input.memoValue == null ? '' : input.memoValue.toString();
+  if (memoType == 'none' || memoType == 'memo_none' || memoValue == '') {
+    return result(base, null, RoutingSource.none);
+  }
+
+  if (memoType == 'id' || memoType == 'memo_id') {
+    final normalized = _normalizeNumericId(memoValue, warnings);
+    if (normalized == null) {
+      return result(base, null, RoutingSource.none, const [
+        RoutingWarning(code: 'INVALID_MEMO', severity: SeverityLevel.error, message: 'MEMO_ID must be a canonical uint64 decimal string'),
+      ]);
+    }
+    return result(base, normalized, RoutingSource.memo);
+  }
+  if (memoType == 'text' || memoType == 'memo_text') {
+    final normalized = _normalizeNumericId(memoValue, warnings);
+    if (normalized == null) {
+      return result(base, null, RoutingSource.none, const [
+        RoutingWarning(code: 'MEMO_TEXT_UNROUTABLE', severity: SeverityLevel.warn, message: 'MEMO_TEXT is not a numeric routing ID'),
+      ]);
+    }
+    return result(base, normalized, RoutingSource.memo);
+  }
+  if (memoType == 'hash' || memoType == 'memo_hash' || memoType == 'return' || memoType == 'memo_return') {
+    final short = memoType.replaceFirst('memo_', '');
+    if (!input.allowHashRouting) {
+      return result(base, null, RoutingSource.none, [
+        RoutingWarning(code: 'UNSUPPORTED_MEMO_TYPE', severity: SeverityLevel.warn, message: 'Memo type $short is not supported for routing.', context: {'memoType': short}),
+      ]);
+    }
+    final trimmed = memoValue.trim();
+    if (!_isHex32(trimmed)) {
+      return result(base, null, RoutingSource.none, [
+        RoutingWarning(code: 'MEMO_TEXT_UNROUTABLE', severity: SeverityLevel.warn, message: 'MEMO_${short.toUpperCase()} must be a 32-byte hex string when hash routing is enabled'),
+      ]);
+    }
+    return result(base, trimmed.toLowerCase(), RoutingSource.memo);
+  }
+
+  return result(base, null, RoutingSource.none, [
+    RoutingWarning(code: 'UNSUPPORTED_MEMO_TYPE', severity: SeverityLevel.warn, message: 'Unrecognized memo type: $memoType', context: const {'memoType': 'unknown'}),
+  ]);
 }

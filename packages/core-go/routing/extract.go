@@ -1,300 +1,218 @@
 package routing
 
 import (
-	"errors"
-	"strconv"
+	"fmt"
+	"regexp"
 	"strings"
-	"unicode"
 
 	"github.com/Boxkit-Labs/stellar-address-kit/packages/core-go/address"
 	"github.com/Boxkit-Labs/stellar-address-kit/packages/core-go/muxed"
 )
 
-const sanitizedHiddenCharsMessage = "Destination was sanitized by removing hidden characters and surrounding whitespace."
+type RoutingSource string
 
-// sanitizeDestination removes Unicode characters that are non-printable or
-// intentionally invisible, then trims surrounding Unicode whitespace. Visible
-// characters inside the address are retained so ordinary malformed input is
-// still rejected by the StrKey parser.
-func sanitizeDestination(destination string) (string, bool) {
-	sanitized := strings.Map(func(r rune) rune {
-		if !unicode.IsPrint(r) || isDefaultIgnorable(r) {
-			return -1
-		}
-		return r
-	}, destination)
-	sanitized = strings.TrimSpace(sanitized)
-	return sanitized, sanitized != destination
+type SeverityLevel string
+
+const (
+	RoutingSourceMuxed RoutingSource = "muxed"
+	RoutingSourceMemo  RoutingSource = "memo"
+	RoutingSourceNone  RoutingSource = "none"
+
+	SeverityInfo  SeverityLevel = "info"
+	SeverityWarn  SeverityLevel = "warn"
+	SeverityError SeverityLevel = "error"
+)
+
+type RoutingWarning struct {
+	Code          string            `json:"code"`
+	Severity      SeverityLevel     `json:"severity"`
+	Message       string            `json:"message"`
+	Context       map[string]string `json:"context,omitempty"`
+	Normalization *struct {
+		Original   string `json:"original"`
+		Normalized string `json:"normalized"`
+	} `json:"normalization,omitempty"`
 }
 
-// unicode.IsPrint excludes control, format, private-use, surrogate, unassigned,
-// line-separator, and paragraph-separator code points. This helper also removes
-// printable characters with the Unicode Default_Ignorable_Code_Point property,
-// including variation selectors and Hangul/Mongolian fillers.
-func isDefaultIgnorable(r rune) bool {
-	switch {
-	case r == 0x034F,
-		r >= 0x115F && r <= 0x1160,
-		r >= 0x17B4 && r <= 0x17B5,
-		r >= 0x180B && r <= 0x180F,
-		r == 0x3164,
-		r >= 0xFE00 && r <= 0xFE0F,
-		r == 0xFFA0,
-		r >= 0x1BCA0 && r <= 0x1BCA3,
-		r >= 0x1D173 && r <= 0x1D17A,
-		r >= 0xE0000 && r <= 0xE0FFF:
-		return true
+type RoutingInput struct {
+	Destination      string
+	Address          string
+	MemoType         string
+	MemoValue        string
+	AllowHashRouting bool
+	MinSeverityLevel SeverityLevel
+}
+
+type RoutingResult struct {
+	DestinationBaseAccount *string          `json:"destinationBaseAccount"`
+	RoutingID              *string          `json:"routingId"`
+	RoutingSource          RoutingSource    `json:"routingSource"`
+	Warnings               []RoutingWarning `json:"warnings"`
+}
+
+var hiddenCharRE = regexp.MustCompile(`[\s\x00-\x1F\x7F-\x9F\x{00AD}\x{034F}\x{061C}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180B}-\x{180F}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{206F}\x{2066}-\x{2069}\x{3164}\x{FE00}-\x{FE0F}\x{FEFF}\x{FFA0}\x{FFF0}-\x{FFF8}]`)
+
+func severityRank(s SeverityLevel) int {
+	switch s {
+	case SeverityWarn:
+		return 1
+	case SeverityError:
+		return 2
 	default:
+		return 0
+	}
+}
+
+func filterWarnings(warnings []RoutingWarning, min SeverityLevel) []RoutingWarning {
+	if min == "" {
+		min = SeverityInfo
+	}
+	rank := severityRank(min)
+	out := make([]RoutingWarning, 0, len(warnings))
+	for _, w := range warnings {
+		if severityRank(w.Severity) >= rank {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+func ptr(s string) *string { return &s }
+
+func normalizeNumericID(raw string, warnings *[]RoutingWarning) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || !isAllDigits(trimmed) {
+		return "", false
+	}
+	normalized := strings.TrimLeft(trimmed, "0")
+	if normalized == "" {
+		normalized = "0"
+	}
+	if !fitsUint64(normalized) {
+		return "", false
+	}
+	if normalized != trimmed {
+		*warnings = append(*warnings, RoutingWarning{
+			Code:     "NON_CANONICAL_ROUTING_ID",
+			Severity: SeverityWarn,
+			Message:  "Memo routing ID had leading zeros. Normalized to canonical decimal.",
+			Normalization: &struct {
+				Original   string `json:"original"`
+				Normalized string `json:"normalized"`
+			}{Original: trimmed, Normalized: normalized},
+		})
+	}
+	return normalized, true
+}
+
+func isHex32(s string) bool {
+	if len(s) != 64 {
 		return false
 	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
 }
 
-// normalizeUnsupportedMemoType canonicalizes a memo type string by lower-casing it
-// and stripping underscores and hyphens, then maps it to a known unsupported type.
-// Uses strings.Builder to avoid intermediate string allocations from chained ReplaceAll/ToLower.
-func normalizeUnsupportedMemoType(memoType string) string {
-	switch memoType {
-	case "hash", "return":
-		return memoType
-	}
-
-	var sb strings.Builder
-	sb.Grow(len(memoType))
-	for i := 0; i < len(memoType); i++ {
-		c := memoType[i]
-		if c == '_' || c == '-' {
-			continue
-		}
-		if 'A' <= c && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		sb.WriteByte(c)
-	}
-
-	switch sb.String() {
-	case "memohash":
-		return "hash"
-	case "memoreturn":
-		return "return"
-	default:
-		return ""
-	}
-}
-
-// ExtractRouting identifies the deposit routing destination and identifier from a Stellar
-// payment input. It implements the standard priority policy where M-address identifiers
-// take precedence over any provided memo. Returns a RoutingResult with the decoded
-// state and applicable warnings.
 func ExtractRouting(input RoutingInput) RoutingResult {
-	result := extractRouting(input)
-	result.Warnings = address.FilterWarnings(result.Warnings, input.MinSeverityLevel)
-	return result
-}
-
-func extractRouting(input RoutingInput) RoutingResult {
-	destination, destinationSanitized := sanitizeDestination(input.Destination)
-	sanitizationWarnings := make([]address.Warning, 0, 1)
-	if destinationSanitized {
-		sanitizationWarnings = append(sanitizationWarnings, address.Warning{
-			Code:     address.WarnSanitizedHiddenChars,
-			Severity: address.SeverityInfo,
-			Message:  sanitizedHiddenCharsMessage,
+	warnings := []RoutingWarning{}
+	rawDestination := input.Destination
+	if rawDestination == "" {
+		rawDestination = input.Address
+	}
+	sanitized := hiddenCharRE.ReplaceAllString(rawDestination, "")
+	sanitized = strings.TrimSpace(sanitized)
+	if sanitized != rawDestination {
+		warnings = append(warnings, RoutingWarning{
+			Code:     "SANITIZED_HIDDEN_CHARS",
+			Severity: SeverityInfo,
+			Message:  "Destination was sanitized by removing hidden characters and surrounding whitespace.",
 		})
 	}
-
-	if input.SourceAccount != "" {
-		source, err := address.Parse(input.SourceAccount)
-		if err == nil && source.Kind == address.KindC {
-			warnings := append([]address.Warning{}, sanitizationWarnings...)
-			warnings = append(warnings, address.Warning{
-				Code:     address.WarnContractSenderDetected,
-				Severity: address.SeverityInfo,
-				Message:  "Contract source detected. Routing state cleared.",
-			})
-			return RoutingResult{
-				RoutingSource: "none",
-				Warnings:      warnings,
-			}
-		}
+	dest := strings.ToUpper(sanitized)
+	result := func(base *string, routingID *string, source RoutingSource, extra ...RoutingWarning) RoutingResult {
+		all := append([]RoutingWarning{}, warnings...)
+		all = append(all, extra...)
+		return RoutingResult{DestinationBaseAccount: base, RoutingID: routingID, RoutingSource: source, Warnings: filterWarnings(all, input.MinSeverityLevel)}
 	}
 
-	parsed, err := address.Parse(destination)
-	if err != nil {
-		code := address.ErrUnknownPrefix
-		var routingErr address.RoutingError
-		if errors.As(err, &routingErr) {
-			code = routingErr.Code
-		}
-		return RoutingResult{
-			RoutingSource: "none",
-			Warnings:      append([]address.Warning{}, sanitizationWarnings...),
-			DestinationError: &DestinationError{
-				Code:    code,
-				Message: err.Error(),
-			},
-		}
+	if dest == "" {
+		return result(nil, nil, RoutingSourceNone, RoutingWarning{Code: "INVALID_DESTINATION", Severity: SeverityError, Message: "Destination is required"})
+	}
+	if strings.HasPrefix(dest, "C") {
+		return result(nil, nil, RoutingSourceNone, RoutingWarning{Code: "INVALID_DESTINATION", Severity: SeverityError, Message: "C address is not a valid destination", Context: map[string]string{"destinationKind": "C"}})
+	}
+	if dest != sanitized {
+		warnings = append(warnings, RoutingWarning{Code: "NON_CANONICAL_ADDRESS", Severity: SeverityWarn, Message: "Address normalized to uppercase", Normalization: &struct {
+			Original   string `json:"original"`
+			Normalized string `json:"normalized"`
+		}{Original: sanitized, Normalized: dest}})
 	}
 
-	if parsed.Kind == address.KindC {
-		warnings := append([]address.Warning{}, sanitizationWarnings...)
-		warnings = append(warnings, parsed.Warnings...)
-		warnings = append(warnings, address.Warning{
-			Code:     address.WarnInvalidDestination,
-			Severity: address.SeverityError,
-			Message:  "C address is not a valid destination",
-			Context: &address.WarningContext{
-				DestinationKind: "C",
-			},
-		})
-		return RoutingResult{
-			RoutingSource: "none",
-			Warnings:      warnings,
-		}
-	}
+	var base *string
+	var routingID *string
+	source := RoutingSourceNone
 
-	if parsed.Kind == address.KindM {
-		baseG, id, err := muxed.DecodeMuxed(parsed.Raw)
+	switch {
+	case strings.HasPrefix(dest, "M"):
+		baseG, id, err := muxed.DecodeMuxed(dest)
 		if err != nil {
-			return RoutingResult{
-				RoutingSource: "none",
-				Warnings:      append([]address.Warning{}, sanitizationWarnings...),
-				DestinationError: &DestinationError{
-					Code:    address.ErrUnknownPrefix,
-					Message: err.Error(),
-				},
-			}
+			return result(nil, nil, RoutingSourceNone, RoutingWarning{Code: "INVALID_DESTINATION", Severity: SeverityError, Message: "Invalid M address"})
 		}
-
-		// Pre-allocate with capacity for existing warnings plus at most one more.
-		warnings := make([]address.Warning, 0, len(sanitizationWarnings)+len(parsed.Warnings)+1)
-		warnings = append(warnings, sanitizationWarnings...)
-		warnings = append(warnings, parsed.Warnings...)
-		memoValue := stringValue(input.MemoValue)
-
-		// isAllDigits replaces the regex match to avoid heap allocation.
-		if input.MemoType == "id" || (input.MemoType == "text" && isAllDigits(memoValue)) {
-			warnings = append(warnings, address.Warning{
-				Code:     address.WarnMemoPresentWithMuxed,
-				Severity: address.SeverityWarn,
-				Message:  "Routing ID found in both M-address and Memo. M-address ID takes precedence.",
-			})
-		} else if input.MemoType != "none" {
-			warnings = append(warnings, address.Warning{
-				Code:     address.WarnMemoIgnoredForMuxed,
-				Severity: address.SeverityInfo,
-				Message:  "Memo present with M-address. Any potential routing ID in memo is ignored.",
-			})
+		base = ptr(baseG)
+		rid := fmt.Sprintf("%d", id)
+		routingID = &rid
+		source = RoutingSourceMuxed
+	case strings.HasPrefix(dest, "G"):
+		if !address.Validate(dest, address.KindG) {
+			return result(nil, nil, RoutingSourceNone, RoutingWarning{Code: "INVALID_DESTINATION", Severity: SeverityError, Message: "Invalid G address"})
 		}
-
-		return RoutingResult{
-			DestinationBaseAccount: baseG,
-			RoutingID:              NewRoutingID(strconv.FormatUint(id, 10)),
-			RoutingSource:          "muxed",
-			Warnings:               warnings,
-		}
+		base = ptr(dest)
+	default:
+		return result(nil, nil, RoutingSourceNone, RoutingWarning{Code: "INVALID_DESTINATION", Severity: SeverityError, Message: "Invalid destination address"})
 	}
 
-	var routingID *RoutingID
-	routingSource := "none"
-	// Pre-allocate with capacity for existing address warnings plus at most two memo warnings.
-	warnings := make([]address.Warning, 0, len(sanitizationWarnings)+len(parsed.Warnings)+2)
-	warnings = append(warnings, sanitizationWarnings...)
-	warnings = append(warnings, parsed.Warnings...)
-	memoValue := stringValue(input.MemoValue)
-
-	if input.MemoType == "id" {
-		norm := NormalizeMemoTextID(memoValue)
-		if norm.Normalized != "" {
-			routingID = NewRoutingID(norm.Normalized)
-			routingSource = "memo"
-		}
-		warnings = append(warnings, norm.Warnings...)
-
-		if norm.Normalized == "" {
-			warnings = append(warnings, address.Warning{
-				Code:     address.WarnMemoIDInvalidFormat,
-				Severity: address.SeverityWarn,
-				Message:  "MEMO_ID was empty, non-numeric, or exceeded uint64 max.",
-			})
-		}
-	} else if input.MemoType == "text" && memoValue != "" {
-		norm := NormalizeMemoTextID(memoValue)
-		if norm.Normalized != "" {
-			routingID = NewRoutingID(norm.Normalized)
-			routingSource = "memo"
-			warnings = append(warnings, norm.Warnings...)
-		} else {
-			warnings = append(warnings, address.Warning{
-				Code:     address.WarnMemoTextUnroutable,
-				Severity: address.SeverityWarn,
-				Message:  "MEMO_TEXT was not a valid numeric uint64.",
-			})
-		}
-	} else if unsupportedMemoType := normalizeUnsupportedMemoType(input.MemoType); unsupportedMemoType != "" {
-		// Use pre-computed string literals for known memo types to avoid string concatenation.
-		var msg string
-		switch unsupportedMemoType {
-		case "hash":
-			msg = "Memo type hash is not supported for routing."
-		case "return":
-			msg = "Memo type return is not supported for routing."
-		}
-		warnings = append(warnings, address.Warning{
-			Code:     address.WarnUnsupportedMemoType,
-			Severity: address.SeverityWarn,
-			Message:  msg,
-			Context: &address.WarningContext{
-				MemoType: unsupportedMemoType,
-			},
-		})
-	} else if input.MemoType != "none" {
-		// Use strings.Builder to avoid the two intermediate allocations from "prefix" + var concatenation.
-		var sb strings.Builder
-		sb.Grow(len("Unrecognized memo type: ") + len(input.MemoType))
-		sb.WriteString("Unrecognized memo type: ")
-		sb.WriteString(input.MemoType)
-		warnings = append(warnings, address.Warning{
-			Code:     address.WarnUnsupportedMemoType,
-			Severity: address.SeverityWarn,
-			Message:  sb.String(),
-			Context: &address.WarningContext{
-				MemoType: "unknown",
-			},
-		})
+	if source == RoutingSourceMuxed {
+		return result(base, routingID, source)
 	}
 
-	return RoutingResult{
-		DestinationBaseAccount: parsed.Raw,
-		RoutingID:              routingID,
-		RoutingSource:          routingSource,
-		Warnings:               warnings,
+	memoType := strings.ToLower(strings.TrimSpace(input.MemoType))
+	if memoType == "" {
+		memoType = "none"
 	}
-}
-
-// MemoRequirementFetcher retrieves whether a destination account requires a
-// routing memo. Implementations can use Horizon, an indexer, or a cached source.
-type MemoRequirementFetcher func(baseAccount string) (bool, error)
-
-// ExtractRoutingWithMemoRequirement performs normal routing extraction and
-// optionally adds the SEP-0029 error when a classic destination requires a
-// memo but no routing ID was supplied. Fetch failures fail open so callers
-// retain the result of the synchronous parser.
-func ExtractRoutingWithMemoRequirement(input RoutingInput, fetch MemoRequirementFetcher) RoutingResult {
-	result := extractRouting(input)
-	if fetch != nil && result.DestinationBaseAccount != "" && result.RoutingID == nil && result.DestinationError == nil {
-		required, err := fetch(result.DestinationBaseAccount)
-		if err == nil && required {
-			result.Warnings = append(result.Warnings, address.Warning{
-				Code:     address.WarnMissingRequiredMemo,
-				Severity: address.SeverityError,
-				Message:  "Destination account requires a memo, but no routing ID was provided.",
-			})
+	memoValue := input.MemoValue
+	if memoType == "none" || memoType == "memo_none" || strings.TrimSpace(memoValue) == "" {
+		return result(base, nil, RoutingSourceNone)
+	}
+	switch memoType {
+	case "id", "memo_id":
+		norm, ok := normalizeNumericID(memoValue, &warnings)
+		if !ok {
+			return result(base, nil, RoutingSourceNone, RoutingWarning{Code: "INVALID_MEMO", Severity: SeverityError, Message: "MEMO_ID must be a canonical uint64 decimal string"})
 		}
+		return result(base, &norm, RoutingSourceMemo)
+	case "text", "memo_text":
+		norm, ok := normalizeNumericID(memoValue, &warnings)
+		if !ok {
+			return result(base, nil, RoutingSourceNone, RoutingWarning{Code: "MEMO_TEXT_UNROUTABLE", Severity: SeverityWarn, Message: "MEMO_TEXT is not a numeric routing ID"})
+		}
+		return result(base, &norm, RoutingSourceMemo)
+	case "hash", "memo_hash", "return", "memo_return":
+		short := strings.TrimPrefix(memoType, "memo_")
+		if !input.AllowHashRouting {
+			return result(base, nil, RoutingSourceNone, RoutingWarning{Code: "UNSUPPORTED_MEMO_TYPE", Severity: SeverityWarn, Message: fmt.Sprintf("Memo type %s is not supported for routing.", short), Context: map[string]string{"memoType": short}})
+		}
+		trimmed := strings.TrimSpace(memoValue)
+		if !isHex32(trimmed) {
+			return result(base, nil, RoutingSourceNone, RoutingWarning{Code: "MEMO_TEXT_UNROUTABLE", Severity: SeverityWarn, Message: fmt.Sprintf("MEMO_%s must be a 32-byte hex string when hash routing is enabled", strings.ToUpper(short))})
+		}
+		norm := strings.ToLower(trimmed)
+		return result(base, &norm, RoutingSourceMemo)
+	default:
+		return result(base, nil, RoutingSourceNone, RoutingWarning{Code: "UNSUPPORTED_MEMO_TYPE", Severity: SeverityWarn, Message: "Unrecognized memo type: " + memoType, Context: map[string]string{"memoType": "unknown"}})
 	}
-	result.Warnings = address.FilterWarnings(result.Warnings, input.MinSeverityLevel)
-	return result
-}
-
-func stringValue(s string) string {
-	return s
 }
