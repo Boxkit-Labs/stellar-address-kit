@@ -7,4 +7,5 @@ export * from "./muxed/encode";
 export * from "./muxed/decode";
 export * from "./routing/memo";
 export * from "./routing/memoRequirement";
-export * from "./routing/extractFromURI";
+export * from "./routing/extract";
+export * from "./routing/extractFromTx";
